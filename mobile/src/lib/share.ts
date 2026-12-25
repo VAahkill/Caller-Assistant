@@ -51,8 +51,8 @@ function fromVcard(text: string): ShareTarget {
 function nameFrom(lines: string[], number: string): string {
   const digits = number.replace(/\D/g, '');
   for (const raw of lines) {
-    // Google Maps writes "Paradise Biryani · 4.1★ · Biryani restaurant": keep the name.
-    const line = raw.replace(URL_RE, '').split(/\s+[·|•]\s+/)[0].trim().replace(/[\s:,-]+$/, '');
+    // Google Maps writes "Paradise Biryani · 4.1 (star) · Biryani restaurant": keep the name.
+    const line = raw.replace(URL_RE, '').split(/\s+[·|\u2022]\s+/)[0].trim().replace(/[\s:,-]+$/, '');
     if (!line || !/\p{L}/u.test(line)) continue;
     if (digits && line.replace(/\D/g, '').includes(digits)) {
       // "Paradise Restaurant: 040 2345 6789" names the place; "Call 040... to book" doesn't.
