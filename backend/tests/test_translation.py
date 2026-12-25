@@ -279,11 +279,15 @@ class Echo:
 @pytest.mark.parametrize("said, lang, sent", [
     ("साढ़े आठ बजे चार लोगों की टेबल है।", "hi", "8:30 बजे चार लोगों की टेबल है।"),
     ("सारे आठ बजे टेबल है", "hi", "8:30 बजे टेबल है"),  # साढ़े misheard as सारे ("all")
+    ("आज रात सा\u095d\u0947 आठ बजे", "hi", "आज रात 8:30 बजे"),  # ढ़ as one character, as Whisper writes it
     ("सारे आठ लोग आएँगे", "hi", "सारे आठ लोग आएँगे"),  # "all eight people": not a time
     ("साढ़े तीन सौ रुपये", "hi", "साढ़े तीन सौ रुपये"),  # 350 rupees
     ("सवा नौ बजे, पौने आठ बजे", "hi", "9:15 बजे, 7:45 बजे"),
     ("ఎనిమిదిన్నరకు నలుగురికి టేబుల్ ఉంది.", "te", "8:30 కు నలుగురికి టేబుల్ ఉంది."),
-    ("మూడున్నర, పదకొండున్నర", "te", "3:30, 11:30"),
+    ("మూడున్నరకు, పదకొండున్నర గంటలకు", "te", "3:30 కు, 11:30 గంటలకు"),
+    ("ఒకటిన్నర లక్షలు", "te", "ఒకటిన్నర లక్షలు"),  # one and a half lakh: a sum
+    ("ஒன்றரை லட்சம்", "ta", "ஒன்றரை லட்சம்"),
+    ("எட்டரைக்கு வாங்க", "ta", "8:30 க்கு வாங்க"),
     ("ఎనిమిది నరకు నలుగురికి", "te", "8:30 కు నలుగురికి"),  # split by speech recognition
     ("எட்டரை மணிக்கு நாலு பேருக்கு", "ta", "8:30 மணிக்கு நாலு பேருக்கு"),
 ])
@@ -294,3 +298,11 @@ async def test_spoken_half_hours_reach_the_translator_as_digits(said, lang, sent
 
 async def test_times_are_left_alone_when_translating_into_a_callers_language():
     assert await TranslationService(Echo()).translate("साढ़े आठ", "en", "hi") == "साढ़े आठ"
+
+
+def test_clock_times_go_to_the_translator_with_a_dot_and_come_back_with_a_colon():
+    from opencall.languages import times_for_translation, times_from_translation
+    sent, times = times_for_translation("ఈరోజు 8:30 కు, 1.50 లక్షలు")
+    assert sent == "ఈరోజు 8.30 కు, 1.50 లక్షలు" and times == ["8:30"]  # a sum keeps its dot
+    assert times_from_translation("A table for four at 8: 30. Rs 1.50 lakh.", times) == \
+        "A table for four at 8:30. Rs 1.50 lakh."

@@ -125,7 +125,6 @@ back until
 _WHEN_REACHABLE = re.compile(r"\b(when|what time|free|available|reach|back|return|busy)\b", re.I)
 # A hold question about what the caller's own words meant, which the user can't answer.
 _ASKS_MEANING = re.compile(r"\b(mean|meant|meaning|referring|clarify|unclear)\b", re.I)
-_ASKS_WHO_WHAT = re.compile(r"\b(who|what)\s+(is|are|was)\b|\b(who|what)'s\b", re.I)
 
 
 def _content_words(text: str, profile: Profile) -> set[str]:
@@ -470,9 +469,7 @@ class Conversation:
         user's notes (or the away status) the caller's words are about, the caller's
         own unclear words ("Who is Anand? What is water gas scanning?"), or wanting to
         talk to a user who set an away status. Each call gets this once."""
-        rules = prompts.call_rules(self.profile, prompts.Caller(self.caller_number, self.is_contact, self.vip),
-                                   self.english)
-        facts = rules.general_facts + rules.caller_facts + (rules.delivery_facts if self._delivery else [])
+        facts = self._facts_for_caller()
         away = prompts.away_sentence(self.profile, self.english)
         said = self.history[-1]["content"] if self.history and self.history[-1]["role"] == "user" else ""
         words = _content_words(question + " " + said, self.profile)
@@ -481,25 +478,39 @@ class Conversation:
             fact = away
         else:
             fact = next((f for f in facts if words & _content_words(f, self.profile)), "")
-        unclear = _ASKS_MEANING.search(question) is not None or (
-            _ASKS_WHO_WHAT.search(question) is not None
-            and not re.search(rf"\b{re.escape(self.profile.user_name)}\b", question, re.I)
-            and bool(_content_words(question, self.profile) & _content_words(said, self.profile)))
+        unclear = _ASKS_MEANING.search(question) is not None
         if not (fact or unclear or away):
             return ""
         return prompts.hold_recheck_note(self.profile.user_name, fact=fact, unclear=unclear,
                                          away="" if fact == away else away)
 
+    def _writes_english(self) -> bool:
+        """Whether the model's words (and so lines made from English) reach the caller
+        in their language: it writes English for them, translated when needed."""
+        return bool(self.pivot or self.translates or self.language in ("", "en"))
+
+    def _facts_for_caller(self) -> list[str]:
+        """What the user's notes let the assistant tell this caller (with the delivery
+        details once it's a delivery)."""
+        rules = prompts.call_rules(self.profile, prompts.Caller(self.caller_number, self.is_contact, self.vip),
+                                   self.english)
+        return rules.general_facts + rules.caller_facts + (rules.delivery_facts if self._delivery else [])
+
     def _answered_already(self, spoken: list[str]) -> bool:
-        """Whether this reply, before its HOLD, gave an answer instead of asking the
-        caller to wait: six words or more and none about checking or holding. Only
-        judged on answered calls, when the model writes English (with translation it
-        always does); on a call made for the user, a HOLD asks them to decide on an
+        """Whether this reply, before its HOLD, gave the caller an answer from what the
+        user lets it say (a note, the away status) instead of asking them to wait: six
+        words or more, none about checking or holding, and words from such a note.
+        Only judged on answered calls, when the model writes English (with translation
+        it always does); on a call made for the user, a HOLD asks them to decide on an
         offer and is always kept."""
-        if self.outbound or not spoken or not (self.pivot or self.translates or self.language in ("", "en")):
+        if self.outbound or not spoken or not self._writes_english():
             return False
         text = " ".join(spoken)
-        return len(re.findall(r"\w+", text)) >= 6 and not _HOLD_WORDS.search(text)
+        if len(re.findall(r"\w+", text)) < 6 or _HOLD_WORDS.search(text):
+            return False
+        known = self._facts_for_caller() + [prompts.away_sentence(self.profile, self.english)]
+        words = _content_words(text, self.profile)
+        return any(words & _content_words(k, self.profile) for k in known if k)
 
     async def _generate(self) -> AsyncIterator[Action]:
         parser = TagStreamParser()
@@ -552,6 +563,18 @@ class Conversation:
                         # anyway; the caller has their answer, so nobody is put on hold.
                         log.info("Ignored a HOLD after a reply that already answered: %r", a.question[:80])
                         continue
+                    if (isinstance(a, Hold) and self.outbound and not self._hold_rechecked
+                            and not any(m["role"] == "assistant" for m in self.history)
+                            and not re.search(r"\d", a.question)
+                            and not re.search(r"\d", self.history[-1]["content"] if self.history else "")):
+                        # On a call made for the user, a HOLD before saying why it called
+                        # (the place only said hello, with no time or price to offer) has
+                        # nothing to ask the user about.
+                        log.info("The model held before saying why it called; asking it again: %r", a.question[:80])
+                        self._hold_rechecked = True
+                        recheck = prompts.outbound_hold_recheck_note(self.profile.user_name)
+                        stop = True
+                        return
                     if isinstance(a, Hold) and not self.outbound and not self._hold_rechecked:
                         recheck = self._hold_recheck(a.question)
                         if recheck:
@@ -567,8 +590,15 @@ class Conversation:
                         yield self.fixed_say("hold_check" if isinstance(a, Hold) else "goodbye")
                     elif isinstance(a, TakeMessage) and not spoken and not acted:
                         # A message tag on its own: tell the caller it was taken, rather
-                        # than asking them to say it again.
-                        yield self.fixed_say("message_again" if self._messages_taken else "message_taken")
+                        # than asking them to say it again; with an away status, say it too
+                        # (the caller usually wants to know when to reach the user).
+                        away = prompts.away_sentence(self.profile, self.english)
+                        if away and not self._messages_taken and self._writes_english():
+                            line = f"{away} I'll pass your message on."
+                            spoken.append(line)
+                            yield Say(line)
+                        else:
+                            yield self.fixed_say("message_again" if self._messages_taken else "message_taken")
                     if isinstance(a, TakeMessage):
                         self._messages_taken += 1
                     acted = acted or isinstance(a, (Hold, EndCall, SendLocation, TakeMessage))

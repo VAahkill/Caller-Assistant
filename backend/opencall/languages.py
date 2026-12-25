@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from dataclasses import dataclass
 
 # Languages the app offers, by the codes Whisper and the language-ID model use.
@@ -243,23 +244,58 @@ def clock_times_as_digits(text: str, lang: str) -> str:
     hours = _HOURS.get(lang)
     if not hours:
         return text
+    if lang == "hi":
+        # ढ़ comes as one character (U+095D) or as ढ plus a dot (U+0922 U+093C); NFC
+        # keeps both as they are, so both sides are compared decomposed.
+        text = unicodedata.normalize("NFD", text)
+
+        def sub(pattern: str, repl: str, s: str) -> str:
+            return re.sub(unicodedata.normalize("NFD", pattern), repl, s)
+    else:
+        sub = re.sub
     for n, words in enumerate(hours, start=1):
         if lang == "hi":
             w = rf"(?:{words}){_HI_END}"
-            text = re.sub(rf"(?:{_HI_HALF})\s+{w}{_HI_NOT_TIME}", f"{n}:30", text)
+            text = sub(rf"(?:{_HI_HALF})\s+{w}{_HI_NOT_TIME}", f"{n}:30", text)
             # Speech recognition often writes साढ़े as सारे ("all"): only before बजे.
-            text = re.sub(rf"सारे\s+{w}(?=\s*बजे)", f"{n}:30", text)
-            text = re.sub(rf"सवा\s+{w}{_HI_NOT_TIME}", f"{n}:15", text)
-            text = re.sub(rf"पौने\s+{w}{_HI_NOT_TIME}", f"{(n - 2) % 12 + 1}:45", text)
+            text = sub(rf"सारे\s+{w}(?=\s*बजे)", f"{n}:30", text)
+            text = sub(rf"सवा\s+{w}{_HI_NOT_TIME}", f"{n}:15", text)
+            text = sub(rf"पौने\s+{w}{_HI_NOT_TIME}", f"{(n - 2) % 12 + 1}:45", text)
         elif lang == "te":
             # ఎనిమిది + అర = ఎనిమిదిన్నర; the last vowel sign of the number merges.
             stems = "|".join(w[:-1] if w[-1] in "ుిఁ" else w for w in words.split("|"))
             # ...also when speech recognition splits it ("ఎనిమిది నరకు").
-            text = re.sub(rf"(?:{stems})[ుి]?(?:న్నర|\s+న?నర)", f"{n}:30", text)
+            # Only as a time: "...న్నరకు" (at), "...న్నర గంటలకు"; "ఒకటిన్నర లక్షలు" is a sum.
+            text = re.sub(rf"(?:{stems})[ుి]?(?:న్నర|\s+న?నర)(?=క[ుి]|\s*గంట)", f"{n}:30", text)
         else:
-            text = re.sub(rf"(?:{words})ரை", f"{n}:30", text)
+            # Only as a time: "எட்டரை மணிக்கு", "எட்டரைக்கு"; "ஒன்றரை லட்சம்" is a sum.
+            text = re.sub(rf"(?:{words})ரை(?=க்கு|\s*மணி)", f"{n}:30", text)
     if lang == "hi":
-        text = re.sub(r"(?:डेढ़|डेढ)\s+बजे", "1:30 बजे", text)
-        text = re.sub(r"ढाई\s+बजे", "2:30 बजे", text)
+        text = sub(r"(?:डेढ़|डेढ)\s+बजे", "1:30 बजे", text)
+        text = sub(r"ढाई\s+बजे", "2:30 बजे", text)
+        text = unicodedata.normalize("NFC", text)
     # "8:30కు" -> "8:30 కు": the suffix stays a word of its own.
     return re.sub(r"(\d:\d\d)(?=[\u0C00-\u0C7F\u0B80-\u0BFF])", r"\1 ", text)
+
+
+# IndicTrans2 reads "8:30" as "1: 30" (seen in Telugu, Hindi and Tamil), but "8.30"
+# right; its English then says "8: 30".
+_CLOCK = re.compile(r"(?<![\d.:])([01]?\d|2[0-3]):([0-5]\d)(?![\d.:])")
+
+
+def times_for_translation(text: str) -> tuple[str, list[str]]:
+    """``text`` with every clock time ("8:30") written "8.30", and the times, to put
+    back in the translation with ``times_from_translation``."""
+    times: list[str] = []
+
+    def dot(m: re.Match) -> str:
+        times.append(f"{int(m.group(1))}:{m.group(2)}")
+        return f"{int(m.group(1))}.{m.group(2)}"
+    return _CLOCK.sub(dot, text), times
+
+
+def times_from_translation(text: str, times: list[str]) -> str:
+    for t in dict.fromkeys(times):
+        h, mm = t.split(":")
+        text = re.sub(rf"(?<![\d.:]){h}\s*[.:]\s*{mm}(?!\d|[.:]\d)", t, text)
+    return text

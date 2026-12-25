@@ -204,7 +204,7 @@ async def test_a_hold_after_an_answer_is_dropped():
     # The model answered from the user's notes, then added a HOLD anyway.
     from opencall.agent import Hold
     llm = CheckedLLM(lambda m: "Rahul is in Goa until Friday and back on Saturday. [HOLD: Can Kiran come today?]")
-    conv = inbound(llm, contact="Kiran")
+    conv = Conversation.inbound(_profile_with_note(), llm, "+919700011122", "Kiran", ["en"])
     out = await drain(conv.respond("Is Rahul in Hyderabad? I wanted to drop by today.", "en"))
     assert not any(isinstance(a, Hold) for a in out)
     assert [a.text for a in out if isinstance(a, Say)] == ["Rahul is in Goa until Friday and back on Saturday."]
@@ -233,7 +233,7 @@ async def test_a_bracketed_answer_is_said_and_its_hold_dropped():
     from opencall.agent import Hold
     llm = CheckedLLM(lambda m: "[Rahul is in Goa until Friday and back in Hyderabad on Saturday.]\n"
                                "[HOLD: Is Rahul in Hyderabad right now?]")
-    conv = inbound(llm, contact="Kiran")
+    conv = Conversation.inbound(_profile_with_note(), llm, "+919700011122", "Kiran", ["en"])
     out = await drain(conv.respond("Is Rahul in Hyderabad right now?", "en"))
     assert not any(isinstance(a, Hold) for a in out)
     assert [a.text for a in out if isinstance(a, Say)] == ["Rahul is in Goa until Friday and back in Hyderabad on Saturday."]
@@ -293,7 +293,7 @@ async def test_asking_when_the_user_is_free_gets_the_away_status_before_a_hold()
 
 async def test_a_hold_about_the_callers_own_unclear_words_asks_the_caller_instead():
     from opencall.agent import Hold
-    replies = iter(["Let me check. [HOLD: Who is Anand? And what is water gas scanning?]",
+    replies = iter(["Let me check. [HOLD: What does the caller mean by water gas scanning?]",
                     "Sorry, could you say that again?"])
     llm = CheckedLLM(lambda m: next(replies))
     conv = Conversation.inbound(profile(), llm, "+919876500110", "", ["en"])
@@ -325,3 +325,49 @@ async def test_a_question_for_the_user_is_not_taken_for_unclear_words():
     out = await drain(conv.respond("I'm the plumber, what time should I come?", "en"))
     assert Hold("What is Rahul's preferred time for the plumber?") in out
     assert len(llm.calls) == 1
+
+
+async def test_a_real_question_about_a_visit_still_holds():
+    # A plumber's visit needs the user's word, however the question is put.
+    from opencall.agent import Hold
+    llm = CheckedLLM(lambda m: "[HOLD: who is Ravi and what dapps need fixing?]")
+    conv = Conversation.inbound(profile(), llm, "+919876500105", "", ["en"])
+    out = await drain(conv.respond("hello i'm plumber ravi can come in at four o'clock today to fix other dapps", "en"))
+    assert Hold("who is Ravi and what dapps need fixing?") in out
+    assert len(llm.calls) == 1
+
+
+async def test_a_hold_after_echoing_the_caller_is_kept():
+    # Not an answer from the user's notes, so the user still gets asked.
+    from opencall.agent import Hold
+    llm = CheckedLLM(lambda m: "Got it. You'll be there in six hours. Thanks. [HOLD: Plumber Ravi at 4 PM, okay?]")
+    conv = Conversation.inbound(profile(), llm, "+919876500105", "", ["en"])
+    out = await drain(conv.respond("I'll be there in six hours. Thanks.", "en"))
+    assert Hold("Plumber Ravi at 4 PM, okay?") in out
+
+
+async def test_a_bare_message_tag_with_an_away_status_says_the_status():
+    from opencall.models import Away
+    p = profile()
+    p.away = Away(preset="meeting", message="In a meeting until 3 PM")
+    llm = CheckedLLM(lambda m: "[MESSAGE: Anand, society office: wants to talk about the water tank cleaning]")
+    conv = Conversation.inbound(p, llm, "+919876500110", "", ["en"])
+    out = await drain(conv.respond("When can I talk to Rahul about the water tank cleaning?", "en"))
+    assert [a.text for a in out if isinstance(a, Say)] == [
+        "Rahul is in a meeting until 3 PM. I'll pass your message on."]
+    assert conv.history[-1] == {"role": "assistant", "content": "Rahul is in a meeting until 3 PM. I'll pass your message on."}
+
+
+async def test_a_call_for_the_user_that_holds_on_hello_says_why_it_called_first():
+    from opencall.agent import Hold
+    task = Task(number="+914023456789", goal="Book a table for 4 at 8 PM", kind=TaskKind.book)
+    replies = iter(["Sure, I'll check with Rahul right away. [HOLD: What does Rahul want?]",
+                    "Hi, I'm Rahul's assistant. I'd like a table for four tonight at 8."])
+    llm = CheckedLLM(lambda m: next(replies))
+    conv = Conversation.for_task(profile(), llm, task, ["en"])
+    out = await drain(conv.respond("Paradise restaurant, tell me what to do.", "en"))
+    assert not any(isinstance(a, Hold) for a in out)
+    assert "you haven't said why you're calling" in llm.calls[-1][-1]["content"]
+    said = [a.text for a in out if isinstance(a, Say)]
+    assert said[0] == "Sure, I'll check with Rahul right away."  # already said before the tag
+    assert " ".join(said[1:]) == "Hi, I'm Rahul's assistant. I'd like a table for four tonight at 8."

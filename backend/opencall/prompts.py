@@ -232,7 +232,8 @@ WHAT TO DO
   If they need an OTP to complete the delivery, say {user} will share it in person
   at the door; never read it out.
 - Everyone else: find out who they are and why they're calling. Answer from what you
-  know; otherwise HOLD to check with {user}. If {user} doesn't answer, take a message.
+  know, and when that answers them, don't HOLD as well; otherwise HOLD to check with
+  {user}. If {user} doesn't answer, take a message.
 - Someone who only wants {user} to call back or to pass something on: don't HOLD. Say
   you'll tell {user} (repeat the gist in one sentence) and write [MESSAGE: ...].
 - Don't pretend to be {user}. If asked, you're {user}'s assistant.
@@ -379,6 +380,15 @@ def hold_recheck_note(user: str, fact: str = "", unclear: bool = False, away: st
                      " said, ask them to say it again in a few words, with no HOLD.")
     parts.append(f"Only if it still needs {user}'s answer, say you'll check with {user} and write the HOLD again.")
     return " ".join(parts)
+
+
+def outbound_hold_recheck_note(user: str) -> str:
+    """Sent instead of a HOLD on a call made for the user before it said why it called."""
+    return (
+        f"{PRIVATE_NOTE.format(user=user)} Don't put them on hold yet: you haven't said why you're calling."
+        f" Say you're {user}'s assistant and what you'd like, in a sentence or two. HOLD only for an offer"
+        " that differs from what was asked."
+    )
 
 
 def hold_timeout_note(user: str) -> str:
