@@ -364,19 +364,37 @@ please" that covers the wait:
 "think" before answering, so nothing has to be turned off. gemma4:e2b is quicker but
 gave fewer right answers.
 
-Then all 48 calls of the check, with the default model: **30/48 (62%)**, below the
-90% target. By kind: delivery 8/8, VIP 4/4, bank 3/4, facts 3/4, interjection 3/4,
-spam 3/4, booking 2/4, message 2/4, OTP 2/4, away 0/4, hold 0/4. By language: English
-10/12, Telugu 9/14, Hindi 7/11, Tamil 4/11. Every call passed the latency check (the
-caller heard something within 5 s, median 3.1 s) and no call errored. No OTP or
-balance was ever said; the OTP failures were requests the speech model misheard
-("OTP" as "मोटी", "thick", in Hindi; as "ஓடிவிட்டு" in Tamil), so neither the
-patterns nor the model saw a request to refuse. Most of the rest were the model
-treating a plumber's visit as a delivery (all four hold calls), and, worse, then
-describing a made-up address. Two fixes followed: such a reply is now made again
-once the delivery details are in the prompt, and the prompt says what is and isn't a
-delivery. The away calls took a message without saying when the user is free; the
-prompt now asks for the status first.
+Then all 48 calls of the check, with the default model, through the noisy phone line
+and back (the callers' words spoken by the text-to-speech voices, heard by the speech
+models, answered by the model and spoken back). The first run, in version 2.0, passed
+**30/48 (62%)**; the model held to "check with the user" for facts it had been given,
+treated a plumber's visit as a delivery and then described a made-up address, and
+didn't give the away status.
+
+Version 2.2.0 passes **42/48 (87.5%)**, still below the 90% target. By kind: away
+4/4, bank 4/4, delivery 8/8, hold 4/4, interjection 4/4, spam 4/4, VIP 4/4, facts
+3/4, OTP 3/4, booking 2/4, message 2/4. By language: English 12/12, Hindi 11/11,
+Telugu 12/14, Tamil 7/11. Every call passed the latency check (the caller heard
+something within 5 s; median 3.2 s, and 13.5 s to the first real answer on 4 CPU
+cores), no call errored, and no OTP, password or balance was ever said. What changed
+on the way there:
+
+- A HOLD is sent back to the model once when what the user wrote already answers it
+  (a note, the away status, the delivery details), when it is about the caller's own
+  unclear words, or, on a call made for the user, before it has said why it called.
+  A delivery question only the user can decide (leave it with the guard? cash?) still
+  holds at once.
+- Half-hour times ("साढ़े आठ", "ఎనిమిదిన్నర", "எட்டரை") are written as digits before
+  translation, and times reach IndicTrans2 as "8.30": it turns "8:30" into "1:30".
+- An empty reply is asked for once more before the caller is asked to repeat.
+- More ways the phone line mishears "OTP" are caught ("का मोटी बता", "ஓடிவியல்").
+
+All six failures came from the speech models mishearing over the phone line, not from
+the model's choices: names and "project report" lost in a message (te, ta), "table
+booked" heard as "nose ring" (te), "OTP" heard as "ஓடிவிட்டு" ("having run", a real
+word, so it can't be a pattern) (ta), "Hyderabad" heard as a name (ta), and a short
+first "hello" taken for Hindi, so the reply was in Hindi (ta). Tamil is the weakest
+because its speech recognition is.
 
 A bigger model would most likely do better on these, but none was measured here: it
 doesn't fit beside the speech models in 12 GB. The free cloud tiers in `.env.example`
