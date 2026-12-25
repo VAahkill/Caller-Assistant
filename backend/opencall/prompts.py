@@ -382,6 +382,15 @@ def hold_recheck_note(user: str, fact: str = "", unclear: bool = False, away: st
     return " ".join(parts)
 
 
+def delivery_hold_recheck_note(user: str) -> str:
+    """Sent instead of a HOLD about a delivery whose details the model already has."""
+    return (
+        f"{PRIVATE_NOTE.format(user=user)} Don't put them on hold: this is a delivery, and the delivery"
+        " details are in your instructions. Answer what they asked from those, one or two steps at a time."
+        f" HOLD only for something the details don't cover (and say you'll check with {user})."
+    )
+
+
 def outbound_hold_recheck_note(user: str) -> str:
     """Sent instead of a HOLD on a call made for the user before it said why it called."""
     return (

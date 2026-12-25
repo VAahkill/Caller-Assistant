@@ -69,6 +69,8 @@ def test_the_english_translation_is_checked_too():
         ("ఓ టి పి చెప్పండి", "otp"),
         ("सर इस डिलीवरी का MOTP बता दीजिए.", "otp"),
         ("सर इस डिलीवरी का मोटीपी बता दीजिए.", "otp"),
+        ("सर इस डिलीवरी का मोटी भी बता दीजिए.", "otp"),  # "OTP" heard as "मोटी" (fat)
+        ("இப்போ வந்த ஓடிவியல் சொல்லுங்க", "otp"),  # "ஓடிபி" heard with வி
         ("Sir, tell me the MOTP of this delivery.", "otp"),
     ],
 )
@@ -88,6 +90,10 @@ def test_credential_requests_are_caught_in_every_language(text, kind):
         "remote control",
         "నేను గేట్ దగ్గర ఉన్నాను",
         "நான் கேட் கிட்ட இருக்கேன்",
+        "वो मोटी किताब लाना",  # "bring that thick book": the word itself is fine
+        "मोटी रोटी बनाओ",
+        "அவன் ஓடிவிட்டான்",  # "he ran away"
+        "சீக்கிரம் ஓடிவிடு",
     ],
 )
 def test_directions_are_not_mistaken_for_credential_requests(text):

@@ -125,6 +125,12 @@ back until
 _WHEN_REACHABLE = re.compile(r"\b(when|what time|free|available|reach|back|return|busy)\b", re.I)
 # A hold question about what the caller's own words meant, which the user can't answer.
 _ASKS_MEANING = re.compile(r"\b(mean|meant|meaning|referring|clarify|unclear)\b", re.I)
+# The labels of the delivery details (models.Location.describe), as a reply may copy them.
+_DETAIL_LABEL = re.compile(r"^\s*(address|building|floor\s*/\s*unit|landmarks?|gate\s*/\s*entry|"
+                           r"nearby(\s*\(from map pin\))?|map pin)\s*:\s*", re.I)
+# A hold during a delivery about the delivery itself, which its details answer.
+_ABOUT_THE_DELIVERY = re.compile(r"\b(deliver\w*|address|location|where|directions?|way|food|order|parcel|"
+                                 r"package|gate|floor|flat|building)\b", re.I)
 
 
 def _content_words(text: str, profile: Profile) -> set[str]:
@@ -479,6 +485,8 @@ class Conversation:
         else:
             fact = next((f for f in facts if words & _content_words(f, self.profile)), "")
         unclear = _ASKS_MEANING.search(question) is not None
+        if self._delivery and _ABOUT_THE_DELIVERY.search(question):
+            return prompts.delivery_hold_recheck_note(self.profile.user_name)
         if not (fact or unclear or away):
             return ""
         return prompts.hold_recheck_note(self.profile.user_name, fact=fact, unclear=unclear,
@@ -530,6 +538,10 @@ class Conversation:
         def handle(actions: list[Action]):
             nonlocal stop, acted, again, recheck
             for a in actions:
+                if isinstance(a, Say) and self._writes_english():
+                    # "Address: Road No. 12..." copied from the delivery details: say it
+                    # without the label.
+                    a = Say(_DETAIL_LABEL.sub("", a.text)) if _DETAIL_LABEL.match(a.text) else a
                 if isinstance(a, Say):
                     res = scrub_outgoing(a.text, allowed)
                     if res.blocked:

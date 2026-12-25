@@ -298,7 +298,9 @@ async def test_owner_words_are_said_once_and_codes_are_blocked(engine):
 async def test_hold_reminder_is_in_the_callers_language(engine, settings):
     settings.hold_timeout_s = 5
     settings.hold_reminder_s = 0.1
-    replies = iter(["ఒక్క నిమిషం. [HOLD: Can the parcel be left with the guard?]", "సరే.", "Summary."])
+    # The first HOLD about the delivery is sent back once (its details may answer it).
+    replies = iter(["ఒక్క నిమిషం. [HOLD: Can the parcel be left with the guard?]",
+                    "[HOLD: Can the parcel be left with the guard?]", "సరే.", "Summary."])
     engine.llm.responder = lambda m: next(replies)
     bridge, s, task = await start_call(engine)
     turn = s.submit_text("పార్సెల్ గార్డ్ దగ్గర ఇవ్వొచ్చా?", "te")
@@ -320,7 +322,7 @@ async def test_hold_reminder_is_in_the_callers_language(engine, settings):
     ("[CATEGORY: delivery]", "fallback", False),     # only a tag
     ("[MESSAGE: Swiggy order at the gate]", "message_taken", False),  # confirmed, see below
     ("[END_CALL]", "goodbye", True),                 # a small model hanging up without a word
-    ("[HOLD: Can the parcel be left with the guard?]", "hold_check", False),
+    ("[HOLD: Is Rahul free for dinner on Saturday?]", "hold_check", False),
 ])
 async def test_a_reply_with_nothing_to_say_is_never_silence(engine, reply, said, ended):
     replies = iter([reply])

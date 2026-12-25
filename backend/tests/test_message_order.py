@@ -371,3 +371,32 @@ async def test_a_call_for_the_user_that_holds_on_hello_says_why_it_called_first(
     said = [a.text for a in out if isinstance(a, Say)]
     assert said[0] == "Sure, I'll check with Rahul right away."  # already said before the tag
     assert " ".join(said[1:]) == "Hi, I'm Rahul's assistant. I'd like a table for four tonight at 8."
+
+
+async def test_a_hold_about_a_known_delivery_gets_the_details_instead():
+    from opencall.agent import Hold
+    replies = iter(["Got it. You're a delivery partner? Let me confirm with Rahul. "
+                    "[HOLD: Is this a food delivery to Road No. 3, Banjara Hills?]",
+                    "Sure, it's Flat 402, Road No. 3, Banjara Hills, opposite Apollo Pharmacy."])
+    llm = CheckedLLM(lambda m: next(replies))
+    conv = inbound(llm)
+    out = await drain(conv.respond("Rahul sir has a food order, where is the house?", "en"))
+    assert not any(isinstance(a, Hold) for a in out)
+    assert "this is a delivery" in llm.calls[-1][-1]["content"]
+
+
+async def test_a_delivery_question_the_details_dont_cover_still_holds_after_one_try():
+    from opencall.agent import Hold
+    llm = CheckedLLM(lambda m: "Let me check with Rahul. [HOLD: Can the parcel be left with the neighbour?]")
+    conv = inbound(llm)
+    out = await drain(conv.respond("Amazon delivery. Nobody is home, can I leave the parcel with the neighbour?", "en"))
+    assert Hold("Can the parcel be left with the neighbour?") in out
+    assert len(llm.calls) == 2
+
+
+async def test_labels_copied_from_the_delivery_details_are_not_spoken():
+    llm = CheckedLLM(lambda m: "Address: Flat 402, Road No. 3, Banjara Hills\nLandmarks: Opposite Apollo Pharmacy")
+    conv = inbound(llm)
+    out = await drain(conv.respond("Swiggy order, where is the house?", "en"))
+    assert [a.text for a in out if isinstance(a, Say)] == ["Flat 402, Road No. 3, Banjara Hills",
+                                                          "Opposite Apollo Pharmacy"]
