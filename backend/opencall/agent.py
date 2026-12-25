@@ -123,14 +123,15 @@ back until
 """.split())
 # Asking when the user can be reached: the away status answers it.
 _WHEN_REACHABLE = re.compile(r"\b(when|what time|free|available|reach|back|return|busy)\b", re.I)
+# What only the user can decide during a delivery (the details don't answer it).
+_OWNER_DECISION = re.compile(r"\b(leave|left|keep|neighbou?r|guard|security|watchman|reception|cash|pay|paid|"
+                             r"payment|cod|cancel\w*|return\w*|resched\w*|tomorrow|later|accept\w*|damaged?|"
+                             r"sign|signature|replace\w*|refund\w*)\b", re.I)
 # A hold question about what the caller's own words meant, which the user can't answer.
 _ASKS_MEANING = re.compile(r"\b(mean|meant|meaning|referring|clarify|unclear)\b", re.I)
 # The labels of the delivery details (models.Location.describe), as a reply may copy them.
 _DETAIL_LABEL = re.compile(r"^\s*(address|building|floor\s*/\s*unit|landmarks?|gate\s*/\s*entry|"
                            r"nearby(\s*\(from map pin\))?|map pin)\s*:\s*", re.I)
-# A hold during a delivery about the delivery itself, which its details answer.
-_ABOUT_THE_DELIVERY = re.compile(r"\b(deliver\w*|address|location|where|directions?|way|food|order|parcel|"
-                                 r"package|gate|floor|flat|building)\b", re.I)
 
 
 def _content_words(text: str, profile: Profile) -> set[str]:
@@ -485,7 +486,9 @@ class Conversation:
         else:
             fact = next((f for f in facts if words & _content_words(f, self.profile)), "")
         unclear = _ASKS_MEANING.search(question) is not None
-        if self._delivery and _ABOUT_THE_DELIVERY.search(question):
+        if self._delivery and not _OWNER_DECISION.search(question):
+            # Its details answer most of what a delivery partner asks, whatever the words
+            # (a misheard "outside the college" still means "where do I come?").
             return prompts.delivery_hold_recheck_note(self.profile.user_name)
         if not (fact or unclear or away):
             return ""

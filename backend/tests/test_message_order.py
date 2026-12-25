@@ -385,13 +385,33 @@ async def test_a_hold_about_a_known_delivery_gets_the_details_instead():
     assert "this is a delivery" in llm.calls[-1][-1]["content"]
 
 
-async def test_a_delivery_question_the_details_dont_cover_still_holds_after_one_try():
+async def test_a_delivery_question_only_the_user_can_decide_holds_at_once():
     from opencall.agent import Hold
     llm = CheckedLLM(lambda m: "Let me check with Rahul. [HOLD: Can the parcel be left with the neighbour?]")
     conv = inbound(llm)
     out = await drain(conv.respond("Amazon delivery. Nobody is home, can I leave the parcel with the neighbour?", "en"))
     assert Hold("Can the parcel be left with the neighbour?") in out
+    assert len(llm.calls) == 1
+
+
+async def test_a_delivery_question_the_details_dont_cover_still_holds_after_one_try():
+    from opencall.agent import Hold
+    llm = CheckedLLM(lambda m: "Let me check with Rahul. [HOLD: Is the lift working today?]")
+    conv = inbound(llm)
+    out = await drain(conv.respond("Amazon delivery. Is the lift working today?", "en"))
+    assert Hold("Is the lift working today?") in out
     assert len(llm.calls) == 2
+
+
+async def test_a_delivery_hold_with_no_delivery_words_is_sent_back_too():
+    from opencall.agent import Hold
+    replies = iter(["You're outside the college? Let me check with Rahul. "
+                    "[HOLD: Can you confirm you're at the college and waiting for Rahul?]",
+                    "Please come to Flat 402, Road No. 3, Banjara Hills."])
+    llm = CheckedLLM(lambda m: next(replies))
+    conv = inbound(llm)
+    out = await drain(conv.respond("Rahul sir, I am waiting for you outside the college with the Amazon parcel.", "en"))
+    assert not any(isinstance(a, Hold) for a in out)
 
 
 async def test_labels_copied_from_the_delivery_details_are_not_spoken():
