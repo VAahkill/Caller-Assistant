@@ -429,3 +429,14 @@ async def test_an_empty_reply_is_asked_for_again_before_the_caller_is():
     out = await drain(conv.respond("Okay sir.", "en"))
     assert [a.text for a in out if isinstance(a, Say)] == ["Okay, see you at the gate."]
     assert "had no words for the caller" in llm.calls[-1][-1]["content"]
+
+
+async def test_a_hold_asking_for_delivery_details_starts_the_delivery():
+    from opencall.agent import Category, Hold
+    replies = iter(["Let me check with Rahul. [HOLD: What is the delivery detail?]",
+                    "Please come to Flat 402, Road No. 3, Banjara Hills."])
+    llm = CheckedLLM(lambda m: next(replies))
+    conv = inbound(llm)
+    out = await drain(conv.respond("I have brought Jagul sir's Arthur, I'm at the main gate.", "en"))
+    assert Category("delivery") in out and not any(isinstance(a, Hold) for a in out)
+    assert "Banjara Hills" in llm.calls[-1][0]["content"]  # the details are in the prompt now

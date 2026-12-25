@@ -594,6 +594,12 @@ class Conversation:
                         stop = True
                         return
                     if isinstance(a, Hold) and not self.outbound and not self._hold_rechecked:
+                        if (not self._delivery and self.category in ("unknown", "contact")
+                                and classify_utterance(a.question) == "delivery"):
+                            # "What is the delivery detail?": the model heard a delivery the
+                            # caller's (misheard) words didn't show. Its details answer that.
+                            self._enter_delivery_mode()
+                            yield Category("delivery")
                         recheck = self._hold_recheck(a.question)
                         if recheck:
                             log.info("Asking the model once more before holding: %r", a.question[:80])
