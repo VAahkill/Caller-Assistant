@@ -523,8 +523,11 @@ class Conversation:
         words = _content_words(text, self.profile)
         return any(words & _content_words(k, self.profile) for k in known if k)
 
-    async def _generate(self) -> AsyncIterator[Action]:
+    async def _generate(self, retry_empty: bool = True) -> AsyncIterator[Action]:
+        """``retry_empty``: an empty reply is asked for once more before the caller is
+        asked to repeat themselves."""
         parser = TagStreamParser()
+        empty = False
         spoken: list[str] = []
         allowed = self.allowed_numbers()
         stop = False
@@ -634,15 +637,25 @@ class Conversation:
             if not stop:
                 for out in handle(parser.close()):
                     yield out
-                if not again and not spoken and not acted:
+                if not again and not recheck and not spoken and not acted:
                     # An empty reply (or one that was all tags) would leave the caller
-                    # waiting in silence.
-                    log.warning("The model's reply had nothing to say to the caller; asking them to repeat.")
-                    yield self.fixed_say("fallback")
+                    # waiting in silence: the model is asked once more, then the caller.
+                    if retry_empty:
+                        log.warning("The model's reply had nothing to say to the caller; asking it again.")
+                        empty = True
+                    else:
+                        log.warning("The model's reply had nothing to say to the caller; asking them to repeat.")
+                        yield self.fixed_say("fallback")
         finally:
             # Keep what was actually said, even if the turn was cut short.
             if spoken:
                 self.history.append({"role": "assistant", "content": " ".join(spoken)})
+        if empty:
+            self.history.append({"role": "user", "content": prompts.empty_reply_note(self.profile.user_name)})
+            async with aclosing(self._generate(retry_empty=False)) as actions:
+                async for action in actions:
+                    yield action
+            return
         if recheck:
             self.history.append({"role": "user", "content": recheck})
             async with aclosing(self._generate()) as actions:

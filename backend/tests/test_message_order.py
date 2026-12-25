@@ -420,3 +420,12 @@ async def test_labels_copied_from_the_delivery_details_are_not_spoken():
     out = await drain(conv.respond("Swiggy order, where is the house?", "en"))
     assert [a.text for a in out if isinstance(a, Say)] == ["Flat 402, Road No. 3, Banjara Hills",
                                                           "Opposite Apollo Pharmacy"]
+
+
+async def test_an_empty_reply_is_asked_for_again_before_the_caller_is():
+    replies = iter(["[DELIVERY: Zomato order for flat 402]", "Okay, see you at the gate."])
+    llm = CheckedLLM(lambda m: next(replies))
+    conv = inbound(llm)
+    out = await drain(conv.respond("Okay sir.", "en"))
+    assert [a.text for a in out if isinstance(a, Say)] == ["Okay, see you at the gate."]
+    assert "had no words for the caller" in llm.calls[-1][-1]["content"]

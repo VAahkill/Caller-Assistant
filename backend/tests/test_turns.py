@@ -323,7 +323,8 @@ async def test_hold_reminder_is_in_the_callers_language(engine, settings):
     ("[HOLD: Can the order be left with the guard?]", "hold_check", False),
 ])
 async def test_a_reply_with_nothing_to_say_is_never_silence(engine, reply, said, ended):
-    replies = iter([reply])
+    # An empty reply is asked for once more; the caller hears the fallback if that's empty too.
+    replies = iter([reply] * (2 if said == "fallback" else 1))
     engine.llm.responder = lambda m: next(replies, "Okay.")  # then the answer after a hold, the summary
     bridge, s, task = await start_call(engine)
     turn = s.submit_text("Swiggy order, where should I come?", "en")

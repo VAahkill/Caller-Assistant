@@ -409,6 +409,12 @@ def hold_timeout_note(user: str) -> str:
     )
 
 
+def empty_reply_note(user: str) -> str:
+    """Sent when the model's reply had no words for the caller (only tags, or nothing)."""
+    return (f"{PRIVATE_NOTE.format(user=user)} Your reply had no words for the caller. Answer what they"
+            " just said in a short spoken sentence.")
+
+
 def delivery_known_note(user: str) -> str:
     return (f"{PRIVATE_NOTE.format(user=user)} This is a delivery; the delivery details are now in your"
             " instructions. Go on helping the caller with them.")
