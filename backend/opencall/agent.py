@@ -302,6 +302,7 @@ class Conversation:
     translates: bool = False
     speakable: list[str] = field(default_factory=lambda: ["en"])
     heard: list[str] = field(default_factory=list)  # the other party's own words
+    goal: str = ""  # what a call made for the user is for (Task.goal)
     _delivery: bool = False
     _turns: int = 0
     _messages_taken: int = 0
@@ -327,7 +328,7 @@ class Conversation:
         english = english or (lambda t: t)
         prompt = prompts.outbound_system_prompt(profile, task, speakable, english)
         return cls(profile, llm, prompt, caller_number=task.number, outbound=True, category="task",
-                   english=english, translates=translates, speakable=list(speakable))
+                   english=english, translates=translates, speakable=list(speakable), goal=task.goal)
 
     # What the assistant is allowed to say out loud, number-wise.
     def allowed_numbers(self) -> set[str]:
@@ -465,6 +466,15 @@ class Conversation:
             async for action in actions:
                 yield action
 
+    def _said_why_calling(self) -> bool:
+        """On a call made for the user: whether anything said so far was about its goal
+        (a bare "Hello, this is Maya, Rahul's assistant" isn't)."""
+        said = [m["content"] for m in self.history if m["role"] == "assistant"]
+        if not self.goal:
+            return bool(said)
+        goal = _content_words(self.goal, self.profile)
+        return any(goal & _content_words(text, self.profile) for text in said)
+
     def _enter_delivery_mode(self) -> None:
         self.category = "delivery"
         self._delivery = True
@@ -582,7 +592,7 @@ class Conversation:
                         log.info("Ignored a HOLD after a reply that already answered: %r", a.question[:80])
                         continue
                     if (isinstance(a, Hold) and self.outbound and not self._hold_rechecked
-                            and not any(m["role"] == "assistant" for m in self.history)
+                            and not self._said_why_calling()
                             and not re.search(r"\d", a.question)
                             and not re.search(r"\d", self.history[-1]["content"] if self.history else "")):
                         # On a call made for the user, a HOLD before saying why it called

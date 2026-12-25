@@ -440,3 +440,29 @@ async def test_a_hold_asking_for_delivery_details_starts_the_delivery():
     out = await drain(conv.respond("I have brought Jagul sir's Arthur, I'm at the main gate.", "en"))
     assert Category("delivery") in out and not any(isinstance(a, Hold) for a in out)
     assert "Banjara Hills" in llm.calls[-1][0]["content"]  # the details are in the prompt now
+
+
+async def test_a_bare_greeting_is_not_saying_why_the_call_was_made():
+    from opencall.agent import Hold
+    task = Task(number="+914023456789", goal="Book a table for 4 at 8 PM", kind=TaskKind.book)
+    replies = iter(["Hello, this is Maya, Rahul's assistant.",
+                    "Sure, I'll check with Rahul right away. [HOLD: Paradise restaurant, tell me what to do.]",
+                    "I'd like to book a table for four tonight at 8."])
+    llm = CheckedLLM(lambda m: next(replies))
+    conv = Conversation.for_task(profile(), llm, task, ["en"])
+    await drain(conv.start_outbound())
+    out = await drain(conv.respond("Paradise restaurant, tell me what to do.", "en"))
+    assert not any(isinstance(a, Hold) for a in out)
+    assert "you haven't said why you're calling" in llm.calls[-1][-1]["content"]
+
+
+async def test_a_hold_after_saying_why_the_call_was_made_goes_through():
+    from opencall.agent import Hold
+    task = Task(number="+914023456789", goal="Book a table for 4 at 8 PM", kind=TaskKind.book)
+    replies = iter(["Hello, I'd like to book a table for four at 8 PM, for Rahul.",
+                    "Let me check with Rahul. [HOLD: They only have outdoor seating, is that okay?]"])
+    llm = CheckedLLM(lambda m: next(replies))
+    conv = Conversation.for_task(profile(), llm, task, ["en"])
+    await drain(conv.start_outbound())
+    out = await drain(conv.respond("We only have outdoor seating left.", "en"))
+    assert Hold("They only have outdoor seating, is that okay?") in out
