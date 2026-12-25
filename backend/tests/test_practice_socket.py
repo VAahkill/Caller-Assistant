@@ -275,3 +275,48 @@ async def test_a_phone_call_is_not_a_practice_call(engine):
     await bridge.hangup()
     await call
     assert engine.store.calls.get("call1").practice is False
+
+
+def test_a_booking_the_model_never_tagged_gets_its_result_from_the_summary(settings, engine, llm):
+    def respond(m):
+        if "Summarise this phone call" in m[0]["content"]:
+            assert "Outcome:" in m[0]["content"] and "Book a table for 3" in m[0]["content"]
+            return "Summary: Paradise booked a table for 3 at 9 PM under Rahul.\nUrgent: no\nOutcome: booked\nActions: none"
+        return "Lovely, 9 PM for 3 under Rahul. Thank you!"  # ...and no [OUTCOME] tag
+    llm.responder = respond
+    with client(settings, engine).websocket_connect(PARADISE) as ws:
+        task_id = ws.receive_json()["task_id"]
+        ws.send_json({"text": "Hello, Paradise restaurant."})
+        read_until(ws, said)
+        ws.send_json({"text": "Okay, a table for 3 at 9 PM under Rahul. It's booked."})
+        read_until(ws, said)
+        ws.send_json({"hangup": True})
+        until_closed(ws)
+    for _ in range(200):
+        if engine.store.tasks.get(task_id).status not in ("dialing", "in_call"):
+            break
+        time.sleep(0.02)
+    task = engine.store.tasks.get(task_id)
+    assert task.status == "done" and task.outcome == "booked" and "9 PM" in task.result
+
+
+def test_an_untagged_call_the_summary_cant_judge_stays_unknown(settings, engine, llm):
+    def respond(m):
+        if "Summarise this phone call" in m[0]["content"]:
+            return "Summary: The line was unclear.\nUrgent: no\nOutcome: unclear\nActions: none"
+        return "Sorry, could you say that again?"
+    llm.responder = respond
+    with client(settings, engine).websocket_connect(PARADISE) as ws:
+        task_id = ws.receive_json()["task_id"]
+        ws.send_json({"text": "Hello, Paradise restaurant."})
+        read_until(ws, said)
+        ws.send_json({"text": "Mumble mumble."})
+        read_until(ws, said)
+        ws.send_json({"hangup": True})
+        until_closed(ws)
+    for _ in range(200):
+        if engine.store.tasks.get(task_id).status not in ("dialing", "in_call"):
+            break
+        time.sleep(0.02)
+    task = engine.store.tasks.get(task_id)
+    assert task.outcome == "unknown" and task.result == "The line was unclear."

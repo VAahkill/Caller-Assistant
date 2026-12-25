@@ -6,6 +6,7 @@ import { Platform } from 'react-native';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { NotificationTaps } from '../components/domain/NotificationTaps';
+import { ShareRouting } from '../components/domain/ShareRouting';
 import { ConfirmProvider } from '../components/ui/ConfirmSheet';
 import { TAB_BAR_HEIGHT, ToastProvider } from '../components/ui/Toast';
 import { navigationTheme, stackOptions, useAppFonts } from '../lib/design';
@@ -61,6 +62,7 @@ function AppShell() {
         <ConfirmProvider>
           <LiveProvider>
             <NotificationRouting />
+            {Platform.OS === 'android' ? <ShareRouting /> : null}
             <Stack screenOptions={header}>
               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
               <Stack.Screen name="onboarding" options={{ headerShown: false, animation: 'fade' }} />

@@ -1,0 +1,4 @@
+# Files used inside Linux containers keep Unix line endings in a Windows checkout
+# (a start script with Windows line endings fails to run).
+*.sh text eol=lf
+deploy/** text eol=lf

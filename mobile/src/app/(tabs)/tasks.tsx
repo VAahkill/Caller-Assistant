@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View, type TextInput } from 'react-native';
+import { Platform, Pressable, StyleSheet, View, type TextInput } from 'react-native';
 
 import { ContactPicker } from '../../components/domain/ContactPicker';
 import { HoldQuestionCard } from '../../components/domain/HoldQuestionCard';
@@ -39,11 +39,13 @@ import type { Task, TaskKind } from '../../lib/types';
 /** "Call for me": pick what to do, give a number, and the assistant calls,
  *  gets it done and reports back, step by step. Without a phone line on the
  *  server it can still be practised: the owner plays the place, in the app.
- *  Deep link: opencall://tasks?number=...&goal=...&name=... */
+ *  Deep link: opencall://tasks?number=...&goal=...&name=...; sharing a place,
+ *  contact or number to OpenCall from another app opens it too (ShareRouting). */
 export default function CallForMe() {
   const t = useTokens();
   const toast = useToast();
-  const params = useLocalSearchParams<{ number?: string; goal?: string; name?: string }>();
+  // ref: set by a share from another app, so sharing the same place again fills the form again.
+  const params = useLocalSearchParams<{ number?: string; goal?: string; name?: string; ref?: string }>();
   const live = useLive();
   const { refreshKey, tasks: liveTasks, taskSteps, questions, calls } = live;
   const tasks = useResource(() => api.tasks(), refreshKey);
@@ -58,13 +60,15 @@ export default function CallForMe() {
   const goalRef = useRef<TextInput>(null);
 
   // A deep link (e.g. "Call back" from a message) fills the form again.
-  const linkKey = `${params.number ?? ''}|${params.goal ?? ''}|${params.name ?? ''}`;
+  const linkKey = `${params.number ?? ''}|${params.goal ?? ''}|${params.name ?? ''}|${params.ref ?? ''}`;
   const [seenLink, setSeenLink] = useState(linkKey);
   if (linkKey !== seenLink) {
     setSeenLink(linkKey);
     if (params.number) setNumber(params.number);
     if (params.goal) setGoal(params.goal);
     if (params.name) setName(params.name);
+    // A shared place with no number mustn't keep the last place's number.
+    if (params.ref && !params.number) setNumber('');
   }
 
   // Reading the clipboard only when asked: Android shows a notice on every read.
@@ -249,7 +253,11 @@ export default function CallForMe() {
           placeholder="+91 40 2345 6789"
           icon="call-outline"
           error={digits > 0 && digits < 6 ? 'That number looks too short.' : null}
-          helper="For a landline, include the area code, like 040."
+          helper={
+            Platform.OS === 'android'
+              ? 'For a landline, include the area code, like 040. Or, in Maps, Contacts or a web page, tap Share and pick OpenCall.'
+              : 'For a landline, include the area code, like 040.'
+          }
           trailing={<Button title="Paste" variant="ghost" size="sm" icon="clipboard-outline" onPress={() => void paste()} />}
           testID="task-number"
         />

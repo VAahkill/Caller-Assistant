@@ -121,13 +121,21 @@ class TaskManager:
         self._save(task)
         await self._publish(task, f"{task.target_name or task.number}: {outcome.summary or outcome.status}")
 
+    def unfinished_goal(self, session: "CallSession") -> str:
+        """What a call made for the user was for, while it has no result yet."""
+        task = self._task_of(session)
+        return task.goal if task and task.status not in (TaskStatus.done, TaskStatus.failed) else ""
+
     async def on_call_ended(self, session: "CallSession") -> None:
         task = self._task_of(session)
         if not task or task.status in (TaskStatus.done, TaskStatus.failed):
             return
-        # The call ended without an explicit outcome; report what we have.
-        task.status = TaskStatus.done if session.record.summary else TaskStatus.failed
-        task.outcome = task.outcome or ("unknown" if session.record.summary else "failed")
+        # The call ended without an explicit outcome: the call summary says how it went
+        # (session.summary_outcome), or we report what we have.
+        found = session.summary_outcome
+        task.status = (TaskStatus.failed if found == "failed" or not (found or session.record.summary)
+                       else TaskStatus.done)
+        task.outcome = task.outcome or found or ("unknown" if session.record.summary else "failed")
         task.result = task.result or session.record.summary or "The call ended before a result."
         self._save(task)
         await self._publish(task, f"{task.target_name or task.number}: {task.result}")

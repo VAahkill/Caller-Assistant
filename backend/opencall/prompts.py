@@ -364,6 +364,23 @@ def hold_answer_note(user: str, answer: str) -> str:
     )
 
 
+def hold_recheck_note(user: str, fact: str = "", unclear: bool = False, away: str = "") -> str:
+    """Sent instead of putting the caller on hold when the model may handle it itself:
+    a note that may answer them, the caller's own unclear words, or an away status."""
+    parts = [f"{PRIVATE_NOTE.format(user=user)} Before you put them on hold:"]
+    if fact:
+        parts.append(f"you may tell this caller \"{fact}\" If that answers what they asked, tell them now in"
+                     " a sentence or two, in your own words, with no HOLD.")
+    if away:
+        parts.append(f"{user}'s status for callers is \"{away}\" If they want to talk to {user}, tell them"
+                     " that and offer to take a message, with no HOLD.")
+    if unclear:
+        parts.append(f"{user} can't explain what the caller's own words meant. If you're not sure what they"
+                     " said, ask them to say it again in a few words, with no HOLD.")
+    parts.append(f"Only if it still needs {user}'s answer, say you'll check with {user} and write the HOLD again.")
+    return " ".join(parts)
+
+
 def hold_timeout_note(user: str) -> str:
     return (
         f"{PRIVATE_NOTE.format(user=user)} {user} isn't available right now. Apologise briefly for the wait,"
@@ -395,4 +412,12 @@ SUMMARY_PROMPT = (
     " waiting at the door), otherwise no>\n"
     "Actions:\n- <each thing {user} needs to do, e.g. call someone back, pay a bill, reply>\n"
     "Write \"Actions: none\" when there is nothing to do. Write nothing else."
+)
+
+# Added for a call made for the user that ended without the model's [OUTCOME] tag.
+SUMMARY_OUTCOME = (
+    "\nThe assistant made this call for {user}, to: {goal}. After Summary, add a line"
+    " \"Outcome: <booked|available|unavailable|conveyed|failed|unclear>\": booked only if the other side"
+    " clearly confirmed the booking, unclear if you can't tell. In Summary, give the agreed time, date"
+    " and names."
 )

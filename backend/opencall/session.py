@@ -62,6 +62,7 @@ class CallSession:
         self._turn_lock = asyncio.Lock()
         self._turn_active = False
         self._tasks: set[asyncio.Task] = set()  # turns, fillers, kickoff: cancelled at hang-up
+        self.summary_outcome = ""  # how a call made for the user went, per the summary, when untagged
         self._respond_task: asyncio.Task | None = None  # the spoken turn a barge-in cancels
         # The caller's audio from turns whose words haven't reached the model yet. A
         # caller who pauses mid-sentence ends a turn; when they go on, that turn is
@@ -760,8 +761,9 @@ class CallSession:
         transcript = "\n".join(f"{line.speaker}: {line.english or line.text}" for line in rec.transcript
                                if line.kind != "alert")
         if rec.category != "spam" and len(rec.transcript) > 2:
-            summary = await self.conv.summarize(transcript)
+            summary = await self.conv.summarize(transcript, goal=self.engine.tasks.unfinished_goal(self))
             rec.summary, rec.action_items = summary.text, summary.action_items
+            self.summary_outcome = summary.outcome
             await self._summary_for_user()
             if summary.urgent and not rec.urgent:
                 await self._publish("urgent_call", reason="summary", title=f"Urgent: {self.who}: {rec.summary}")

@@ -264,3 +264,33 @@ def test_real_translation_keeps_names_and_numbers():
     assert "5" in te and any("ఀ" <= ch <= "౿" for ch in te)
     back = model.translate("నేను గేటు దగ్గర ఉన్నాను.", "te", "en").lower()
     assert "gate" in back
+
+
+class Echo:
+    name = "IndicTrans2"
+
+    def supports(self, lang):
+        return True
+
+    def translate(self, text, src, tgt):
+        return text
+
+
+@pytest.mark.parametrize("said, lang, sent", [
+    ("साढ़े आठ बजे चार लोगों की टेबल है।", "hi", "8:30 बजे चार लोगों की टेबल है।"),
+    ("सारे आठ बजे टेबल है", "hi", "8:30 बजे टेबल है"),  # साढ़े misheard as सारे ("all")
+    ("सारे आठ लोग आएँगे", "hi", "सारे आठ लोग आएँगे"),  # "all eight people": not a time
+    ("साढ़े तीन सौ रुपये", "hi", "साढ़े तीन सौ रुपये"),  # 350 rupees
+    ("सवा नौ बजे, पौने आठ बजे", "hi", "9:15 बजे, 7:45 बजे"),
+    ("ఎనిమిదిన్నరకు నలుగురికి టేబుల్ ఉంది.", "te", "8:30 కు నలుగురికి టేబుల్ ఉంది."),
+    ("మూడున్నర, పదకొండున్నర", "te", "3:30, 11:30"),
+    ("ఎనిమిది నరకు నలుగురికి", "te", "8:30 కు నలుగురికి"),  # split by speech recognition
+    ("எட்டரை மணிக்கு நாலு பேருக்கு", "ta", "8:30 மணிக்கு நாலு பேருக்கு"),
+])
+async def test_spoken_half_hours_reach_the_translator_as_digits(said, lang, sent):
+    # IndicTrans2 turned "साढ़े आठ" (half past eight) into "8 PM" in a test booking.
+    assert await TranslationService(Echo()).translate(said, lang, "en") == sent
+
+
+async def test_times_are_left_alone_when_translating_into_a_callers_language():
+    assert await TranslationService(Echo()).translate("साढ़े आठ", "en", "hi") == "साढ़े आठ"

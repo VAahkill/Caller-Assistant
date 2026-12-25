@@ -80,3 +80,25 @@ def test_parser_waits_to_see_what_follows_no():
     p = TagStreamParser()
     assert p.feed("No.") == []
     assert p.feed(" Sorry.") == [Say("No."), Say("Sorry.")]
+
+
+def test_parser_never_speaks_a_made_up_tag():
+    # Seen from the default model on a "where is Rahul" call: a tag of its own making.
+    reply = "[RAHUL'S LOCATION: in Goa until Friday] Rahul is in Goa until Friday. [smiles] Anything else?"
+    for size in (1, 3, 7, len(reply)):
+        out = _run([reply[i : i + size] for i in range(0, len(reply), size)])
+        assert out == [Say("Rahul is in Goa until Friday."), Say("Anything else?")], size
+
+
+def test_parser_still_reads_known_tags_next_to_made_up_ones():
+    out = _run(["[NOTE: caller is Kiran][CATEGORY: personal] Hi Kiran. [HOLD: Can Kiran visit today?]"])
+    assert out == [Category("personal"), Say("Hi Kiran."), Hold("Can Kiran visit today?")]
+
+
+def test_parser_says_a_sentence_the_model_put_in_brackets():
+    # Seen from the default model: the whole answer in brackets, then a HOLD.
+    reply = "[Rahul is in Goa until Friday and back in Hyderabad on Saturday.] [HOLD: Is Rahul in Hyderabad?]"
+    for size in (1, 5, len(reply)):
+        out = _run([reply[i : i + size] for i in range(0, len(reply), size)])
+        assert out == [Say("Rahul is in Goa until Friday and back in Hyderabad on Saturday."),
+                       Hold("Is Rahul in Hyderabad?")], size

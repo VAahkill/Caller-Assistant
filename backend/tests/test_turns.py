@@ -320,7 +320,7 @@ async def test_hold_reminder_is_in_the_callers_language(engine, settings):
     ("[CATEGORY: delivery]", "fallback", False),     # only a tag
     ("[MESSAGE: Swiggy order at the gate]", "message_taken", False),  # confirmed, see below
     ("[END_CALL]", "goodbye", True),                 # a small model hanging up without a word
-    ("[HOLD: Can the parcel be left with the guard?]", "filler", False),
+    ("[HOLD: Can the parcel be left with the guard?]", "hold_check", False),
 ])
 async def test_a_reply_with_nothing_to_say_is_never_silence(engine, reply, said, ended):
     replies = iter([reply])
@@ -332,7 +332,7 @@ async def test_a_reply_with_nothing_to_say_is_never_silence(engine, reply, said,
             break
         await asyncio.sleep(0.01)
     assert assistant_lines(s)[1:] == [phrase(said, "en").replace("{user}", "Rahul")]
-    if said == "filler":
+    if said == "hold_check":
         assert s.record.holds and await s.answer_hold(None, "Yes")
     await turn
     await s.wait_playback()

@@ -220,3 +220,46 @@ class LanguageTracker:
     def _switch(self, language: str, confidence: float) -> None:
         self.language, self.confidence, self.settled = language, confidence, True
         self._challenger, self._challenges = None, 0
+
+
+# Spoken clock times with a half or quarter ("साढ़े आठ", "ఎనిమిదిన్నర", "எட்டரை"):
+# the translation model turns them into the wrong hour ("8 PM" for half past eight),
+# so they are written as digits before the caller's words are translated.
+_HOURS = {
+    "hi": ["एक", "दो", "तीन", "चार", "पाँच|पांच", "छह|छः|छे", "सात", "आठ", "नौ", "दस", "ग्यारह", "बारह"],
+    "te": ["ఒంటి|ఒకటి", "రెండు", "మూడు", "నాలుగు", "ఐదు", "ఆరు", "ఏడు", "ఎనిమిది", "తొమ్మిది", "పది",
+           "పదకొండు", "పన్నెండు"],
+    "ta": ["ஒன்ற", "இரண்ட", "மூன்ற", "நால|நான்க", "ஐந்த", "ஆற", "ஏழ", "எட்ட", "ஒன்பத", "பத்த",
+           "பதினொன்ற", "பன்னிரண்ட"],
+}
+_HI_HALF = "साढ़े|साढे|साड़े|साडे"
+_HI_END = r"(?![\u0900-\u097F])"  # the number word ends here (\b fails after a vowel sign)
+_HI_NOT_TIME = (r"(?!\s*(?:सौ|हज़ार|हजार|लाख|करोड़|किलो|ग्राम|लीटर|रुपये|रुपए|घंटे|घंटा|घंटों|दिन|साल|महीने|"
+                r"हफ़्ते|हफ्ते|फ़ीट|फीट|मीटर|प्रतिशत|परसेंट|लोग|लोगों))")
+
+
+def clock_times_as_digits(text: str, lang: str) -> str:
+    """``text`` with spoken half and quarter hours in ``lang`` written as "8:30"."""
+    hours = _HOURS.get(lang)
+    if not hours:
+        return text
+    for n, words in enumerate(hours, start=1):
+        if lang == "hi":
+            w = rf"(?:{words}){_HI_END}"
+            text = re.sub(rf"(?:{_HI_HALF})\s+{w}{_HI_NOT_TIME}", f"{n}:30", text)
+            # Speech recognition often writes साढ़े as सारे ("all"): only before बजे.
+            text = re.sub(rf"सारे\s+{w}(?=\s*बजे)", f"{n}:30", text)
+            text = re.sub(rf"सवा\s+{w}{_HI_NOT_TIME}", f"{n}:15", text)
+            text = re.sub(rf"पौने\s+{w}{_HI_NOT_TIME}", f"{(n - 2) % 12 + 1}:45", text)
+        elif lang == "te":
+            # ఎనిమిది + అర = ఎనిమిదిన్నర; the last vowel sign of the number merges.
+            stems = "|".join(w[:-1] if w[-1] in "ుిఁ" else w for w in words.split("|"))
+            # ...also when speech recognition splits it ("ఎనిమిది నరకు").
+            text = re.sub(rf"(?:{stems})[ుి]?(?:న్నర|\s+న?నర)", f"{n}:30", text)
+        else:
+            text = re.sub(rf"(?:{words})ரை", f"{n}:30", text)
+    if lang == "hi":
+        text = re.sub(r"(?:डेढ़|डेढ)\s+बजे", "1:30 बजे", text)
+        text = re.sub(r"ढाई\s+बजे", "2:30 बजे", text)
+    # "8:30కు" -> "8:30 కు": the suffix stays a word of its own.
+    return re.sub(r"(\d:\d\d)(?=[\u0C00-\u0C7F\u0B80-\u0BFF])", r"\1 ", text)

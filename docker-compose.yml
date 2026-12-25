@@ -7,7 +7,7 @@
 # The Bluetooth phone link needs the host's Bluetooth stack, so for that route
 # run the server directly on the host instead (see docs/TELEPHONY.md).
 # GSM modem route: remove the # from the OPENCALL_ASTERISK_ lines in .env, then
-#   docker compose --profile asterisk up -d
+#   docker compose --profile asterisk up -d --build
 services:
   opencall:
     build:
@@ -70,20 +70,31 @@ services:
 
   asterisk:
     profiles: [asterisk]
-    # Needs Asterisk 20+ with res_audiosocket, app_audiosocket, res_ari,
-    # func_curl and the chan_quectel module built in; set ASTERISK_IMAGE to
-    # your build (or install Asterisk from your distro instead of Docker).
+    # Asterisk 20 with the chan_quectel modem driver, built from deploy/asterisk
+    # (free and open source). It reads the token and the ARI/AMI passwords from
+    # .env, so they are written in one place. OpenCall reaches it as "asterisk"
+    # (OPENCALL_ASTERISK_ARI_URL=http://asterisk:8088/ari), and it reaches
+    # OpenCall as "opencall"; nothing is opened to your network.
+    build: ./deploy/asterisk
     image: ${ASTERISK_IMAGE:-opencall-asterisk:local}
-    network_mode: host
+    env_file: .env
+    environment:
+      OPENCALL_HTTP: http://opencall:8000
+      OPENCALL_AUDIOSOCKET: opencall:9092
+      QUECTEL_DATA_PORT: ${QUECTEL_DATA_PORT:-/dev/ttyUSB2}
+      QUECTEL_AUDIO_PORT: ${QUECTEL_AUDIO_PORT:-/dev/ttyUSB1}
+    # The modem's serial ports (ls /dev/ttyUSB*). On Windows they appear once the
+    # modem is attached to WSL with usbipd (see docs/TELEPHONY.md).
     devices:
-      - /dev/ttyUSB1
-      - /dev/ttyUSB2
+      - ${QUECTEL_DATA_PORT:-/dev/ttyUSB2}
+      - ${QUECTEL_AUDIO_PORT:-/dev/ttyUSB1}
     volumes:
-      - ./deploy/asterisk/quectel.conf:/etc/asterisk/quectel.conf:ro
-      - ./deploy/asterisk/manager.conf:/etc/asterisk/manager.conf:ro
-      - ./deploy/asterisk/extensions.conf:/etc/asterisk/extensions.conf:ro
-      - ./deploy/asterisk/ari.conf:/etc/asterisk/ari.conf:ro
-      - ./deploy/asterisk/http.conf:/etc/asterisk/http.conf:ro
+      - ./deploy/asterisk/quectel.conf:/opt/opencall/quectel.conf:ro
+      - ./deploy/asterisk/manager.conf:/opt/opencall/manager.conf:ro
+      - ./deploy/asterisk/extensions.conf:/opt/opencall/extensions.conf:ro
+      - ./deploy/asterisk/ari.conf:/opt/opencall/ari.conf:ro
+      - ./deploy/asterisk/http.conf:/opt/opencall/http.conf:ro
+    depends_on: [opencall]
     restart: unless-stopped
 
 volumes:

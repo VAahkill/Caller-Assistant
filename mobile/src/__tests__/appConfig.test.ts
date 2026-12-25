@@ -12,7 +12,12 @@ import { fonts } from '../lib/design/tokens';
 const ROOT = join(__dirname, '..', '..');
 const app = require('../../app.json').expo as {
   plugins: (string | [string, Record<string, unknown>])[];
-  android: { adaptiveIcon: Record<string, string>; permissions: string[]; blockedPermissions: string[] };
+  android: {
+    adaptiveIcon: Record<string, string>;
+    permissions: string[];
+    blockedPermissions: string[];
+    intentFilters: { action: string; category: string[]; data: { mimeType?: string }[] }[];
+  };
 };
 
 const plugin = (name: string) => {
@@ -47,4 +52,11 @@ test('Android asks only for what the app uses: contacts are read, never changed'
   // expo-contacts adds WRITE_CONTACTS ("modify your contacts"); it asks for it only when the manifest has it.
   expect(app.android.blockedPermissions).toContain('android.permission.WRITE_CONTACTS');
   expect(app.android.permissions).not.toContain('WRITE_CONTACTS');
+});
+
+test("OpenCall is in other apps' Share menu for text and contact cards (read by modules/share-intent)", () => {
+  const shared = app.android.intentFilters
+    .filter((f) => f.action === 'SEND' && f.category.includes('DEFAULT'))
+    .flatMap((f) => f.data.map((d) => d.mimeType));
+  expect(shared).toEqual(expect.arrayContaining(['text/plain', 'text/x-vcard', 'text/vcard']));
 });

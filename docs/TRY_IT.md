@@ -7,7 +7,7 @@ hear your assistant answer. You don't need a phone line, a SIM or any paid servi
 On a Mac or Linux, run the commands from the README's Quick start in a terminal
 instead of the PowerShell ones below; from step 5 on, only the firewall step differs.
 
-**Already running the first version?** Skip to
+**Already running an older version (1.x, 2.0 or 2.1)?** Skip to
 [Updating from the first version](#updating-from-the-first-version).
 
 **What you need**
@@ -409,6 +409,10 @@ know**, **Who gets through** and **Away**.
    what you need, and tap **Practise this call** (**Practise first** once your server
    has a phone line). Your assistant calls you in the app and
    you play the restaurant or shop; the result is saved like a real one.
+7. To fill in the number from another app, open a place in Google Maps (or a contact,
+   or a web page with a phone number), tap **Share** and pick **OpenCall**. The app
+   opens **Call for me** with the name and number filled in; say what it should ask
+   and start the call.
 
 ---
 
@@ -425,6 +429,10 @@ know**, **Who gets through** and **Away**.
 If you already ran the first version, you keep your calls, contacts and settings,
 unless Docker's storage was emptied or reset since then (for example with **Reset to
 factory defaults**). Then they're gone, and step 5 says what to set again.
+
+**Coming from 2.0 or 2.1?** You did steps 1 and 2 before. Run `git pull`, then
+`docker compose up -d --build` (step 3, a much smaller download this time), and
+install the new app (step 4). Settings don't change.
 
 0. **Check the disk first.** The update needs about 15 GB free where Docker keeps its
    data. If Docker's storage was emptied or reset, it's a full first install instead:
@@ -469,7 +477,7 @@ factory defaults**). Then they're gone, and step 5 says what to set again.
    ```
 
    Then open <http://localhost:8000/health> on the computer. It should show
-   `"version":"2.1.0"`. If it shows no version, the old server is still running: run
+   `"version":"2.2.0"`. If it shows no version, the old server is still running: run
    `docker compose up -d --build` again and watch for errors.
 
 4. Download the new **OpenCall.apk** from the project thread, then install it over the
@@ -484,8 +492,8 @@ factory defaults**). Then they're gone, and step 5 says what to set again.
    .\adb install -r OpenCall.apk
    ```
 
-   In the app, **Settings** should show **App version** 2.1.0 and **Server version**
-   2.1.0.
+   In the app, **Settings** should show **App version** 2.2.0 and **Server version**
+   2.2.0.
 
 5. In the app, open **Assistant**, **Languages**, and tap your callers' languages.
    The `OPENCALL_CALLER_LANGUAGES` line in `.env` isn't used any more.
@@ -504,7 +512,7 @@ factory defaults**). Then they're gone, and step 5 says what to set again.
 Your server is most likely still the first version, which can't give the new app its
 voice demos. Update the server and the app with the steps in
 [Updating from the first version](#updating-from-the-first-version). Afterwards,
-<http://localhost:8000/health> shows `"version":"2.1.0"`.
+<http://localhost:8000/health> shows `"version":"2.2.0"`.
 
 **Call for me says "No phone line" or "All connection attempts failed".** Your
 server has no phone line connected, so it can't place real calls. "All connection
@@ -512,7 +520,7 @@ attempts failed" is how older versions said it: their settings pointed them at a
 modem line (Asterisk) that isn't there. Do the whole
 [update](#updating-from-the-first-version), including step 2, which puts a `#` before
 the `OPENCALL_ASTERISK_` lines in `.env`, and finish with `docker compose up -d --build`.
-When <http://localhost:8000/health> shows `"version":"2.1.0"`, tap
+When <http://localhost:8000/health> shows `"version":"2.2.0"`, tap
 **Practise this call** on the **Call for me** tab: your assistant calls you in the app,
 you play the place, and you see the result as for a real call.
 
@@ -521,12 +529,28 @@ Android doesn't let any app answer a phone call or speak on it, so the OpenCall 
 can't do that by itself. Real calls have to reach the server through a phone line:
 a Bluetooth link between a computer and your phone, or a USB GSM modem with a spare
 SIM ([TELEPHONY.md](TELEPHONY.md)). Docker Desktop on Windows can't use the
-computer's Bluetooth or USB modems, so neither works on Windows.
+computer's Bluetooth or USB devices by itself; the next section has two ways around
+that. Until then, practice calls (you play a caller) and practice Call for me (you
+play the place called) work as they are.
 
-What works on Windows today: practice calls (you play a caller) and practice Call for
-me (you play the place called). Real calls need the server on Linux, for example on
-a spare laptop; see [If your computer runs Windows](TELEPHONY.md#if-your-computer-runs-windows).
-Both phone lines are new and haven't been tried with a real phone or modem yet.
+## Real calls from this Windows PC (optional, not tried with a real phone or modem yet)
+
+Both ways use only free software. Neither has been tried with a real phone or modem
+yet, so expect some troubleshooting, and send what you see in the project thread.
+
+**A. Keep Windows, add a USB GSM modem (one-time purchase of the modem).** A
+voice-capable USB modem (Quectel EC25 or SIMCom SIM7600) with any prepaid SIM becomes
+the assistant's line, and you forward your number's unanswered calls to it. The free
+tool usbipd-win hands the modem to Docker Desktop, and `docker compose --profile
+asterisk up -d --build` starts a ready-made phone exchange (Asterisk) for it. It works
+wherever you are, as long as the PC is on. The full steps are in
+[Windows route A](TELEPHONY.md#windows-route-a-a-usb-gsm-modem-kept-on-windows-one-time-modem-cost).
+
+**B. Start this PC in Ubuntu, link your own phone by Bluetooth (free).** Ubuntu goes on
+a second USB drive or next to Windows on D:, and you pick it when the PC starts. Calls
+stay on your own number, but they're only answered while the PC runs Ubuntu and the
+phone is near it. The full steps are in
+[Windows route B](TELEPHONY.md#windows-route-b-ubuntu-on-the-same-pc-bluetooth-to-your-own-phone-free).
 
 ## Something's not working
 

@@ -119,7 +119,7 @@ class Engine:
             if lang in supported:
                 if lang != "en":
                     self._prerender(self.greeting(lang), voice, lang)
-                for key in ("filler", "fallback", "refusal"):
+                for key in ("filler", "hold_check", "fallback", "refusal"):
                     self._prerender(self.fixed_line(key, lang), voice, lang)
 
     def _prerender(self, text: str, voice: str, lang: str) -> None:

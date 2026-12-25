@@ -30,7 +30,7 @@ from typing import Protocol
 
 import numpy as np
 
-from ..languages import full_stop_ends_sentence
+from ..languages import clock_times_as_digits, full_stop_ends_sentence
 from .lid import fetch_pinned
 
 log = logging.getLogger("opencall.mt")
@@ -305,6 +305,8 @@ class TranslationService:
     def translate_sync(self, text: str, src: str, tgt: str) -> str:
         if src == tgt or not text.strip() or not self.can_translate(src, tgt):
             return text
+        if tgt == "en":
+            text = clock_times_as_digits(text, src)
         try:
             return self.engine.translate(text, src, tgt)
         except Exception as e:

@@ -3,8 +3,8 @@
 A normal Android or iPhone app cannot hear or speak on cellular calls (see
 [RESEARCH.md](RESEARCH.md#telephony-reality-check-android)), so the assistant needs
 another way onto the line. OpenCall supports two routes that cost nothing to run.
-Neither needs a VoIP provider, a paid phone number or a subscription. Both need the
-server on a Linux computer; on Windows, see
+Neither needs a VoIP provider, a paid phone number or a subscription. Both are
+written for a Linux computer; a Windows PC can use either one too, see
 [If your computer runs Windows](#if-your-computer-runs-windows).
 
 | | Bluetooth link | GSM modem |
@@ -22,19 +22,73 @@ The phone layer is swappable. The engine only sees a `CallBridge`
 
 ## If your computer runs Windows
 
-Docker Desktop runs the server inside a small Linux system that can't reach the
-computer's Bluetooth or USB modems, so neither route below works with it. On Windows
-you can still use the app's practice calls (you play a caller) and practice "Call for
-me" (you play the place the assistant calls).
+Docker Desktop runs the server inside Windows' Linux layer (WSL 2), which doesn't
+see the computer's Bluetooth or USB devices on its own. Two free-software routes can
+still give the assistant a real phone line from a Windows PC. **Neither has been tried
+with a real phone or modem yet**, so expect some troubleshooting. Without either, the
+app's practice calls (you play a caller) and practice "Call for me" (you play the
+place called) still work.
 
-For real calls, the free option is to run the server on Linux: on the same laptop
-(for example Ubuntu installed on a USB stick or on a second partition, picked when
-the laptop starts), or on any spare computer that runs Linux, such as an old laptop
-or a Raspberry Pi. Then follow Option 1 or Option 2 there.
+### Windows route A: a USB GSM modem, kept on Windows (one-time modem cost)
 
-To be honest about where this stands: both routes are written for the standard
-Linux phone software (oFono for Bluetooth, chan_quectel for the modem), but neither
-has been tried with a real phone or modem yet, so expect some troubleshooting.
+Microsoft's WSL 2 kernel (6.6) ships the USB serial driver GSM modems use (`option`,
+in `arch/x86/configs/config-wsl` of microsoft/WSL2-Linux-Kernel), and the free
+[usbipd-win](https://github.com/dorssel/usbipd-win) tool hands a USB device from
+Windows to WSL. Docker Desktop runs in the same WSL system, so the Asterisk container
+from `docker-compose.yml` can use the modem's ports. Windows keeps running as usual.
+
+1. Get a voice-capable modem from Option 2's list (Quectel EC25 or SIMCom SIM7600 USB
+   dongles) and put a prepaid SIM in it.
+2. In PowerShell **as administrator**, once:
+   ```powershell
+   winget install usbipd
+   wsl --update
+   wsl --install -d Ubuntu      # skip if `wsl -l` already lists Ubuntu
+   ```
+3. Plug in the modem, then in the administrator PowerShell:
+   ```powershell
+   usbipd list                                   # note the modem's BUSID, e.g. 2-3
+   usbipd bind --busid 2-3                       # once: Windows lets go of it
+   usbipd attach --wsl --busid 2-3 --auto-attach # leave this window open
+   ```
+4. In a second PowerShell, load the driver and check the ports are there:
+   ```powershell
+   wsl -d Ubuntu -u root modprobe option
+   wsl -d Ubuntu ls /dev/ttyUSB*
+   ```
+   EC25 and SIM7600 show `ttyUSB0` to `ttyUSB3`; data is usually `ttyUSB2` and audio
+   `ttyUSB1`. If yours differ, set `QUECTEL_DATA_PORT` and `QUECTEL_AUDIO_PORT` in `.env`.
+5. In `.env`, remove the `#` from the `OPENCALL_ASTERISK_` lines and pick your own
+   passwords for them. Then:
+   ```powershell
+   docker compose --profile asterisk up -d --build
+   ```
+   The first build of the Asterisk container takes a few minutes. It takes the token
+   and passwords from `.env` itself. <http://localhost:8000/health> then shows the
+   `phone_line` as working once the modem has registered on the network.
+6. Forward your main number to the modem SIM (Option 2, step 4).
+
+After Windows restarts, run step 3's `attach` line and step 4's `modprobe` line again
+(the `bind` is remembered), then `docker compose --profile asterisk up -d`.
+
+### Windows route B: Ubuntu on the same PC, Bluetooth to your own phone (free)
+
+Start the PC in Ubuntu instead of Windows and follow Option 1 there. No new hardware,
+and calls stay on your own number, but calls are only answered while the PC runs
+Ubuntu, and the phone must be within Bluetooth range.
+
+1. Download Ubuntu 24.04 Desktop (free) and make an installer USB stick with Rufus or
+   Ventoy (both free; any stick of 8 GB or more).
+2. Install Ubuntu either on a second USB drive of 64 GB or more (Windows stays
+   untouched), or next to Windows: in Windows' Disk Management, shrink D: by about
+   80 GB first, then pick "Install Ubuntu alongside Windows". Back up anything
+   important before changing partitions.
+3. When the PC starts, pick Ubuntu in its boot menu (often F12, F11 or Esc).
+4. In Ubuntu, install Docker Engine, clone this repository, then follow Option 1.
+
+WSL's kernel also has Bluetooth drivers, so passing a USB Bluetooth adapter to WSL
+the way route A passes the modem might work for Option 1 without leaving Windows,
+but call audio through that path is unproven; route B is the safer free choice.
 
 ## Option 1: Bluetooth link to your own phone (free, no extra hardware)
 
@@ -106,13 +160,20 @@ Caller ─▶ your mobile ──(carrier forwards if unanswered)──▶ spare 
    [chan_quectel driver](https://github.com/IchthysMaranatha/asterisk-chan-quectel)
    lists tested models (Quectel EC20/EC21/EC25/EG9x, SIMCom SIM7600). Older Huawei
    sticks such as the E173 work with chan_dongle. Insert any prepaid SIM.
-2. Install Asterisk 20+ with chan_quectel, `res_audiosocket`, `app_audiosocket`,
-   `res_ari` and `func_curl`, and copy the files from `deploy/asterisk/`.
+2. Get Asterisk with the modem driver. The easy way is the ready-made container:
+   `docker compose --profile asterisk up -d --build` builds Asterisk 20 with
+   chan_quectel (`deploy/asterisk/Dockerfile`, on Ubuntu 24.04) and starts it next to
+   the server. Or install Asterisk 20+ with chan_quectel, `res_audiosocket`,
+   `app_audiosocket`, `res_ari` and `func_curl` yourself and copy the files from
+   `deploy/asterisk/`.
 3. In `.env`, remove the `#` from the `OPENCALL_ASTERISK_` lines (they stay
    commented out until you have a modem, so the server doesn't look for an Asterisk
-   that isn't there). Set the same token in `deploy/asterisk/extensions.conf`
-   (`OPENCALL_TOKEN`) and `.env` (`OPENCALL_API_TOKEN`), and the ARI password in
-   `ari.conf` and `.env`.
+   that isn't there) and pick your own passwords. The container fills in the token
+   and passwords from `.env` itself. If you installed Asterisk yourself, set
+   `OPENCALL_ASTERISK_ARI_URL` and `OPENCALL_ASTERISK_AMI_HOST` to
+   `host.docker.internal`, and write the same token in
+   `deploy/asterisk/extensions.conf` (`OPENCALL_TOKEN`) and `.env`
+   (`OPENCALL_API_TOKEN`), and the ARI password in `ari.conf` and `.env`.
 4. Forward your main mobile to the modem SIM's number with the standard GSM codes:
    - `**61*<number>#` forward when unanswered
    - `**67*<number>#` forward when busy

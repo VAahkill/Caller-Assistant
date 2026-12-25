@@ -510,7 +510,7 @@ export function createFixtures(now: number = Date.now() / 1000): MockState {
   return {
     health: {
       ok: true,
-      version: '2.1.0',
+      version: '2.2.0',
       dialer: 'bluetooth',
       active_calls: 1,
       ready: { stt: true, tts: true, llm: true, mt: true, lid: true },

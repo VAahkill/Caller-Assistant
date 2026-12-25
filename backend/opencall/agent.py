@@ -87,6 +87,13 @@ Action = Say | Hold | TakeMessage | EndCall | Category | Outcome | SendLocation 
 # ---------------------------------------------------------------- parsing
 _TAG_RE = re.compile(r"\[(HOLD|MESSAGE|END_CALL|CATEGORY|OUTCOME|SEND_LOCATION|SECURITY)(?::\s*([^\]]*))?\]",
                      re.I)
+# Any closed bracket: a known tag, or one a small model made up ("[RAHUL'S LOCATION: in
+# Goa]", "[smiles]"). Nothing in brackets is ever spoken.
+_BRACKET_RE = re.compile(r"\[[^\[\]\n]{0,400}\]")
+# Words that say the caller is being asked to wait while the user is asked. A HOLD after
+# a reply with none of them is one the model added after already answering.
+_HOLD_WORDS = re.compile(r"\b(check|checking|ask|asking|hold|holding|moment|second|sec|minute|wait|confirm|find out"
+                         r"|get back|let me see)\b", re.I)
 # What the model may name in [SECURITY: ...]; anything else counts as a code ("otp").
 _SECURITY_KINDS = ("otp", "pin", "password", "card", "account", "balance")
 _SENTENCE_END = re.compile(r"([.!?।]+[\"')\]]?)(\s+|$)|\n+")
@@ -104,6 +111,36 @@ def _maybe_role_header(head: str) -> bool:
     return any(r.startswith(h) for r in _ROLE_HEADS) or bool(
         re.fullmatch(r"(?:<\|start_header_id\|>\s*)?assistant\s*(?:<\|end_header_id\|>)?[ \t]*", h)
     )
+
+
+# Words too common to tie a question to a note.
+_COMMON = frozenset("""
+what when where which while there their them they this that these those with from have has had will would
+could should about right please tell know want wanted come came coming call calling called talk speak just
+your yours here does doing done been being into then than also some like said says saying cant okay sure
+sir madam brother sister today now time going need needs much many very more only even still well hello
+back until
+""".split())
+# Asking when the user can be reached: the away status answers it.
+_WHEN_REACHABLE = re.compile(r"\b(when|what time|free|available|reach|back|return|busy)\b", re.I)
+# A hold question about what the caller's own words meant, which the user can't answer.
+_ASKS_MEANING = re.compile(r"\b(mean|meant|meaning|referring|clarify|unclear)\b", re.I)
+_ASKS_WHO_WHAT = re.compile(r"\b(who|what)\s+(is|are|was)\b|\b(who|what)'s\b", re.I)
+
+
+def _content_words(text: str, profile: Profile) -> set[str]:
+    names = {profile.user_name.lower(), profile.assistant_name.lower()}
+    return {w for w in re.findall(r"[^\W\d_]{4,}", text.lower()) if w not in _COMMON and w not in names}
+
+
+def _made_up_tag(inner: str) -> bool:
+    """A bracket that isn't one of ours and isn't meant to be heard: a label of the
+    model's own ("RAHUL'S LOCATION: in Goa"), or a stage direction or a translation of
+    a word or two ("smiles", "Hello"). A whole sentence in brackets is neither."""
+    label, colon, _ = inner.partition(":")
+    if colon and re.fullmatch(r"[A-Z0-9 _'’-]{2,40}", label.strip()):
+        return True
+    return len(re.findall(r"\w+", inner)) <= 2 and not re.search(r"[.!?।]", inner)
 
 
 def _tag_to_action(name: str, payload: str) -> Action | None:
@@ -189,15 +226,22 @@ class TagStreamParser:
             # Never cut inside a tag that hasn't closed yet.
             open_idx = self.buf.rfind("[")
             pending_tag = open_idx != -1 and "]" not in self.buf[open_idx:]
-            tag = _TAG_RE.search(self.buf)
+            tag = _BRACKET_RE.search(self.buf)
             sent = self._sentence_end(final)
             if tag and (not sent or tag.start() <= sent.start()):
                 before = self.buf[: tag.start()].strip()
                 if before:
                     out.append(Say(before))
-                action = _tag_to_action(tag.group(1), tag.group(2) or "")
-                if action:
-                    out.append(action)
+                known = _TAG_RE.fullmatch(tag.group(0))
+                if known:
+                    action = _tag_to_action(known.group(1), known.group(2) or "")
+                    if action:
+                        out.append(action)
+                elif _made_up_tag(tag.group(0)[1:-1]):
+                    log.info("Dropped a made-up tag from the reply: %s", tag.group(0)[:80])
+                else:
+                    # A whole sentence put in brackets: say it, without the brackets.
+                    out.append(Say(tag.group(0)[1:-1].strip()))
                 self.buf = self.buf[tag.end() :]
                 continue
             if sent and not (pending_tag and open_idx < sent.end()):
@@ -255,6 +299,7 @@ class Conversation:
     _delivery: bool = False
     _turns: int = 0
     _messages_taken: int = 0
+    _hold_rechecked: bool = False
 
     @classmethod
     def inbound(cls, profile: Profile, llm: LLM, number: str, contact_name: str, speakable: list[str],
@@ -418,6 +463,44 @@ class Conversation:
         self.category = "delivery"
         self._delivery = True
 
+    def _hold_recheck(self, question: str) -> str:
+        """The private note to send instead of putting the caller on hold, or "" to hold.
+
+        Small models hold for things they could handle themselves: a fact from the
+        user's notes (or the away status) the caller's words are about, the caller's
+        own unclear words ("Who is Anand? What is water gas scanning?"), or wanting to
+        talk to a user who set an away status. Each call gets this once."""
+        rules = prompts.call_rules(self.profile, prompts.Caller(self.caller_number, self.is_contact, self.vip),
+                                   self.english)
+        facts = rules.general_facts + rules.caller_facts + (rules.delivery_facts if self._delivery else [])
+        away = prompts.away_sentence(self.profile, self.english)
+        said = self.history[-1]["content"] if self.history and self.history[-1]["role"] == "user" else ""
+        words = _content_words(question + " " + said, self.profile)
+        fact = ""
+        if away and (words & _content_words(away, self.profile) or _WHEN_REACHABLE.search(question + " " + said)):
+            fact = away
+        else:
+            fact = next((f for f in facts if words & _content_words(f, self.profile)), "")
+        unclear = _ASKS_MEANING.search(question) is not None or (
+            _ASKS_WHO_WHAT.search(question) is not None
+            and not re.search(rf"\b{re.escape(self.profile.user_name)}\b", question, re.I)
+            and bool(_content_words(question, self.profile) & _content_words(said, self.profile)))
+        if not (fact or unclear or away):
+            return ""
+        return prompts.hold_recheck_note(self.profile.user_name, fact=fact, unclear=unclear,
+                                         away="" if fact == away else away)
+
+    def _answered_already(self, spoken: list[str]) -> bool:
+        """Whether this reply, before its HOLD, gave an answer instead of asking the
+        caller to wait: six words or more and none about checking or holding. Only
+        judged on answered calls, when the model writes English (with translation it
+        always does); on a call made for the user, a HOLD asks them to decide on an
+        offer and is always kept."""
+        if self.outbound or not spoken or not (self.pivot or self.translates or self.language in ("", "en")):
+            return False
+        text = " ".join(spoken)
+        return len(re.findall(r"\w+", text)) >= 6 and not _HOLD_WORDS.search(text)
+
     async def _generate(self) -> AsyncIterator[Action]:
         parser = TagStreamParser()
         spoken: list[str] = []
@@ -428,9 +511,13 @@ class Conversation:
         # without the delivery details (small models make an address up), so the reply
         # is started again with them in the prompt.
         again = False
+        # A HOLD about something the user's notes for this caller already answer: the
+        # model is asked once to answer from the note instead (small models hold for
+        # facts they were given).
+        recheck = ""
 
         def handle(actions: list[Action]):
-            nonlocal stop, acted, again
+            nonlocal stop, acted, again, recheck
             for a in actions:
                 if isinstance(a, Say):
                     res = scrub_outgoing(a.text, allowed)
@@ -460,12 +547,24 @@ class Conversation:
                         stop = True
                         return
                 else:
+                    if isinstance(a, Hold) and self._answered_already(spoken):
+                        # Small models answer from what they know and then add a HOLD
+                        # anyway; the caller has their answer, so nobody is put on hold.
+                        log.info("Ignored a HOLD after a reply that already answered: %r", a.question[:80])
+                        continue
+                    if isinstance(a, Hold) and not self.outbound and not self._hold_rechecked:
+                        recheck = self._hold_recheck(a.question)
+                        if recheck:
+                            log.info("Asking the model once more before holding: %r", a.question[:80])
+                            self._hold_rechecked = True
+                            stop = True
+                            return
                     if isinstance(a, (Hold, EndCall)) and not spoken and not acted:
                         # Small models sometimes do this without a word; nobody is put on
                         # hold or hung up on in silence.
                         log.warning("The model chose %s without saying anything; saying a fixed line first.",
                                     type(a).__name__)
-                        yield self.fixed_say("filler" if isinstance(a, Hold) else "goodbye")
+                        yield self.fixed_say("hold_check" if isinstance(a, Hold) else "goodbye")
                     elif isinstance(a, TakeMessage) and not spoken and not acted:
                         # A message tag on its own: tell the caller it was taken, rather
                         # than asking them to say it again.
@@ -499,6 +598,12 @@ class Conversation:
             # Keep what was actually said, even if the turn was cut short.
             if spoken:
                 self.history.append({"role": "assistant", "content": " ".join(spoken)})
+        if recheck:
+            self.history.append({"role": "user", "content": recheck})
+            async with aclosing(self._generate()) as actions:
+                async for action in actions:
+                    yield action
+            return
         if again:
             if spoken:
                 # Said before the tag: the new reply goes on from it.
@@ -507,9 +612,14 @@ class Conversation:
                 async for action in actions:
                     yield action
 
-    async def summarize(self, transcript: str) -> "CallSummary":
+    async def summarize(self, transcript: str, goal: str = "") -> "CallSummary":
+        """``goal``: what a call made for the user was for, when it ended without a
+        result; the summary then also says how it went (``CallSummary.outcome``)."""
+        system = prompts.SUMMARY_PROMPT.format(user=self.profile.user_name)
+        if goal:
+            system += prompts.SUMMARY_OUTCOME.format(user=self.profile.user_name, goal=goal)
         msgs: list[Message] = [
-            {"role": "system", "content": prompts.SUMMARY_PROMPT.format(user=self.profile.user_name)},
+            {"role": "system", "content": system},
             {"role": "user", "content": transcript[-6000:]},
         ]
         out = []
@@ -527,10 +637,12 @@ class CallSummary:
     text: str
     urgent: bool = False
     action_items: list[str] = field(default_factory=list)
+    outcome: str = ""  # only when asked for: booked, available, unavailable, conveyed or failed
 
 
-_LABEL = re.compile(r"^\s*[*_#]*\s*(summary|urgent|action items?|actions?|to ?dos?|next steps?)\s*[*_]*\s*:"
-                    r"\s*[*_]*\s*(.*)$", re.I)
+_LABEL = re.compile(r"^\s*[*_#]*\s*(summary|urgent|outcome|action items?|actions?|to ?dos?|next steps?)\s*[*_]*"
+                    r"\s*:\s*[*_]*\s*(.*)$", re.I)
+_OUTCOMES = ("booked", "available", "unavailable", "conveyed", "failed")
 _NOTHING = ("none", "no", "nothing", "-", "n/a")
 
 
@@ -541,6 +653,7 @@ def parse_summary(raw: str) -> CallSummary:
     text = re.sub(r"^(here is|here's)[^:\n]*:\s*", "", text, flags=re.I).strip()
     summary: list[str] = []
     urgent = False
+    outcome = ""
     actions: list[str] = []
     section = ""
     labelled = False
@@ -549,9 +662,14 @@ def parse_summary(raw: str) -> CallSummary:
         if m:
             labelled = True
             label, item = m.group(1).lower(), m.group(2).strip()
-            section = label if label in ("summary", "urgent") else "actions"
+            section = label if label in ("summary", "urgent", "outcome") else "actions"
             if section == "urgent":
                 urgent = item.lower().startswith(("yes", "true"))
+                continue
+            if section == "outcome":
+                word = re.match(r"[*_\s<]*(\w+)", item)
+                outcome = word.group(1).lower() if word and word.group(1).lower() in _OUTCOMES else ""
+                section = ""
                 continue
         else:
             item = line.strip()
@@ -565,7 +683,7 @@ def parse_summary(raw: str) -> CallSummary:
             summary.append(item)
     if not labelled:
         return CallSummary(text)
-    return CallSummary(" ".join(summary).strip(), urgent, actions[:5])
+    return CallSummary(" ".join(summary).strip(), urgent, actions[:5], outcome)
 
 
 def greeting_parts(profile: Profile, english: Callable[[str], str] = lambda t: t) -> list[tuple[str, str]]:

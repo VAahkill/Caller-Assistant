@@ -2,7 +2,7 @@
   "expo": {
     "name": "OpenCall",
     "slug": "opencall",
-    "version": "2.1.0",
+    "version": "2.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -24,7 +24,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "org.opencall.receptionist",
-      "versionCode": 3,
+      "versionCode": 4,
       "permissions": [
         "RECORD_AUDIO",
         "READ_CONTACTS",
@@ -34,6 +34,33 @@
       ],
       "blockedPermissions": [
         "android.permission.WRITE_CONTACTS"
+      ],
+      "intentFilters": [
+        {
+          "action": "SEND",
+          "category": [
+            "DEFAULT"
+          ],
+          "data": [
+            {
+              "mimeType": "text/plain"
+            }
+          ]
+        },
+        {
+          "action": "SEND",
+          "category": [
+            "DEFAULT"
+          ],
+          "data": [
+            {
+              "mimeType": "text/x-vcard"
+            },
+            {
+              "mimeType": "text/vcard"
+            }
+          ]
+        }
       ]
     },
     "web": {

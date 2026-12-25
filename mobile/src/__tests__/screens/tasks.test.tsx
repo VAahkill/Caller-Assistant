@@ -3,10 +3,11 @@
 
 jest.mock('expo-file-system', () => require('../../test/expoFileSystemMock').expoFileSystemMock);
 jest.mock('expo-clipboard', () => ({ getStringAsync: jest.fn(async () => ''), setStringAsync: jest.fn(async () => true) }));
+const mockParams = { current: {} as Record<string, string> };
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() },
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => mockParams.current,
 }));
 
 import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
@@ -24,6 +25,7 @@ import { renderScreen } from '../../test/renderScreen';
 let server: MockServer;
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockParams.current = {};
   server = await useMockServer();
 });
 afterEach(resetApi);
@@ -257,4 +259,18 @@ test('a practice call is marked Practice and can be practised again', async () =
   await fireEvent.press(card.getByRole('button', { name: 'Practise again' }));
   expect(router.push).toHaveBeenCalledWith({ pathname: '/practice', params: expect.objectContaining({ number: '+919800000000', target: '' }) });
   expect(requests('POST', '/tasks')).toHaveLength(0);
+});
+
+
+test('a share from another app fills the form, and a place shared without a number clears the old one', async () => {
+  const view = await renderScreen(<CallForMe />);
+  await screen.findByTestId('task-task-paradise');
+  mockParams.current = { number: '+914023456789', name: 'Paradise Restaurant', ref: '1' };
+  await view.rerender(<CallForMe />);
+  expect(screen.getByLabelText('Phone number').props.value).toBe('+914023456789');
+  expect(screen.getByLabelText('Place or person (optional)').props.value).toBe('Paradise Restaurant');
+  mockParams.current = { number: '', name: 'Hotel Minerva Grand', ref: '2' };
+  await view.rerender(<CallForMe />);
+  expect(screen.getByLabelText('Phone number').props.value).toBe('');
+  expect(screen.getByLabelText('Place or person (optional)').props.value).toBe('Hotel Minerva Grand');
 });

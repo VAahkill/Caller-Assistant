@@ -84,6 +84,13 @@ PHRASES: dict[str, dict[str, str]] = {
         "te": "వేచి ఉన్నందుకు క్షమించండి, ఇంకొక్క క్షణం.",
         "ta": "காத்திருப்பதற்கு மன்னிக்கவும், இன்னும் ஒரு நிமிடம்.",
     },
+    # The model put the caller on hold without a word: tell them why they're waiting.
+    "hold_check": {
+        "en": "Let me quickly check with {user}. Please hold on.",
+        "hi": "मैं {user} से जल्दी पूछ लेती हूँ। कृपया लाइन पर बने रहिए।",
+        "te": "నేను {user} గారిని త్వరగా అడిగి చెబుతాను. దయచేసి లైన్‌లో ఉండండి.",
+        "ta": "நான் {user} அவர்களிடம் சீக்கிரம் கேட்டுச் சொல்கிறேன். தயவுசெய்து காத்திருங்கள்.",
+    },
     "hold_reminder": {
         "en": "Still checking, thanks for waiting.",
         "hi": "अभी पता कर रही हूँ, रुकने के लिए धन्यवाद।",
